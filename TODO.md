@@ -52,22 +52,23 @@ Features may be developed in parallel after their prerequisites are complete, bu
 
 ### 🏗️ Infrastructure
 
-- [ ] Initialize pnpm monorepo structure
+- [x] Initialize pnpm monorepo structure
   - `/packages/api` — Fastify backend (Node.js, ESM)
   - `/packages/web` — React frontend (Vite, ESM)
   - `/packages/shared` — Shared types, constants, utilities
-- [ ] Set up TypeScript, ESLint flat config, and Prettier
-- [ ] Set up Docker Compose for local development
+  - `/packages/worker` — Background worker
+- [x] Set up TypeScript, ESLint flat config, and Prettier
+- [x] Set up Docker Compose for local development
   - PostgreSQL
   - MinIO as local S3-compatible storage
-- [ ] Configure Prisma
+- [x] Configure Prisma
 - [ ] Set up Prisma database migrations
-- [ ] Create initial `.env.example`
-- [ ] Set up CI: lint, type-check, unit tests
-- [ ] Set up Vitest test infrastructure
-- [ ] Set up Playwright test infrastructure
-- [ ] Establish OpenAPI foundation
-- [ ] Create minimal Fastify API and React/Vite application shells
+- [x] Create initial `.env.example`
+- [x] Set up CI: lint, type-check, unit tests, and build
+- [x] Set up Vitest test infrastructure
+- [x] Set up Playwright test infrastructure
+- [x] Establish OpenAPI foundation
+- [x] Create minimal Fastify API and React/Vite application shells
 
 ### 📐 Design decisions
 
