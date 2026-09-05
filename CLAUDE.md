@@ -20,7 +20,7 @@ Valopankki uses an **API-first architecture**:
 - Web frontend: React + Vite + TypeScript
 - Database: PostgreSQL
 - ORM: Prisma
-- Tenant isolation: PostgreSQL Row-Level Security (RLS)
+- Tenant isolation: PostgreSQL Row-Level Security (RLS) — **hard requirement**
 - Validation: Zod
 - Object storage: S3-compatible storage; MinIO locally and Hetzner Object Storage in production
 - Image processing: Sharp
@@ -36,6 +36,10 @@ The web application is intentionally separate from the API because the API is a 
 
 Background processing runs in a separate worker rather than inside normal HTTP requests.
 
-PostgreSQL RLS is a database-level safety boundary for multi-tenancy. Application code must establish the organization context correctly for each database transaction and must not rely solely on application-level `org_id` filters.
+## Security requirements
 
-See `docs/adr/001-technology-stack.md` for the complete decision and rationale.
+PostgreSQL Row-Level Security (RLS) is a **hard security requirement** for multi-tenant data. It must be implemented as a real database-level isolation boundary, not treated as an optional defence-in-depth feature.
+
+Application code must establish the organization context correctly for each database transaction and must not rely solely on application-level `org_id` filters. Any new organization-scoped table or query must be designed with RLS in mind, and RLS policies must be covered by automated tests.
+
+See `docs/adr/001-technology-stack.md` for the complete technology decision and rationale.
