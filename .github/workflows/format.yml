@@ -11,8 +11,11 @@ permissions:
 jobs:
   format:
     runs-on: ubuntu-latest
+    if: github.actor != 'github-actions[bot]'
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
         with:
@@ -26,18 +29,35 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Format repository
-        run: pnpm format
+      - name: Format changed files
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+
+          if [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            git diff-tree --no-commit-id --name-only -r -z "$AFTER_SHA" > /tmp/changed-files
+          else
+            git diff --name-only --diff-filter=ACMR -z "$BEFORE_SHA" "$AFTER_SHA" > /tmp/changed-files
+          fi
+
+          if [ ! -s /tmp/changed-files ]; then
+            echo "No added or modified files to format."
+            exit 0
+          fi
+
+          xargs -0 -r pnpm exec prettier --write --ignore-unknown < /tmp/changed-files
 
       - name: Commit formatting changes
         run: |
           if git diff --quiet; then
-            echo "Repository is already formatted."
+            echo "Changed files are already formatted."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git commit -m "style: format repository with Prettier"
+          git commit -m "style: format changed files with Prettier"
           git push
