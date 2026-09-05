@@ -1,9 +1,8 @@
 name: Format
 
 on:
-  push:
-    branches-ignore:
-      - main
+  schedule:
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       branch:
@@ -15,7 +14,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: prettier-${{ github.event_name == 'workflow_dispatch' && inputs.branch || github.ref_name }}
+  group: prettier-${{ github.event_name == 'workflow_dispatch' && inputs.branch || 'scheduled' }}
   cancel-in-progress: false
 
 jobs:
@@ -25,7 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.branch || github.ref_name }}
           fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
@@ -40,71 +38,70 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
 
-      - name: Wait for branch to become quiet
-        if: github.event_name == 'push'
-        env:
-          BRANCH: ${{ github.ref_name }}
+      - name: Format pending branch changes
+        if: github.event_name == 'schedule'
         run: |
           set -euo pipefail
 
-          while true; do
-            git fetch origin "$BRANCH"
-            latest_sha="$(git rev-parse "origin/$BRANCH")"
-            echo "Latest remote commit: $latest_sha"
+          git fetch --prune origin '+refs/heads/*:refs/remotes/origin/*'
 
-            sleep 60
+          while IFS= read -r remote_ref; do
+            branch="${remote_ref#refs/remotes/origin/}"
 
-            git fetch origin "$BRANCH"
-            new_latest_sha="$(git rev-parse "origin/$BRANCH")"
-            echo "Remote commit after debounce: $new_latest_sha"
-
-            if [ "$latest_sha" = "$new_latest_sha" ]; then
-              git reset --hard "$new_latest_sha"
-              break
+            if [ "$branch" = "main" ] || [[ "$branch" == HEAD ]]; then
+              continue
             fi
 
-            echo "New commits arrived during the debounce period; restarting the 60-second quiet period."
-          done
+            latest_sha="$(git rev-parse "origin/$branch")"
+            prettier_sha="$(git log -n 1 --format=%H --grep='\[prettier\]' "origin/$branch" || true)"
 
-      - name: Format changed files since last Prettier commit
-        if: github.event_name == 'push'
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-          BRANCH: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
+            if [ -n "$prettier_sha" ] && [ "$prettier_sha" = "$latest_sha" ]; then
+              continue
+            fi
 
-          latest_sha="$(git rev-parse "origin/$BRANCH")"
-          prettier_sha="$(git log -n 1 --format=%H --grep='\[prettier\]' "origin/$BRANCH" || true)"
+            if [ -n "$prettier_sha" ]; then
+              base_sha="$prettier_sha"
+              echo "Formatting $branch since last [prettier] commit $base_sha"
+            else
+              base_sha="$(git merge-base main "origin/$branch")"
+              echo "Formatting $branch since it diverged from main at $base_sha"
+            fi
 
-          if [ -n "$prettier_sha" ]; then
-            base_sha="$prettier_sha"
-            echo "Formatting changes since last [prettier] commit $base_sha"
-          else
-            base_sha="$BEFORE_SHA"
-            echo "No previous [prettier] commit found; formatting files from the triggering push."
-          fi
-
-          if [ "$base_sha" = "0000000000000000000000000000000000000000" ]; then
-            git diff-tree --no-commit-id --name-only -r -z "$latest_sha" > /tmp/changed-files
-          else
+            git checkout -B "$branch" "origin/$branch"
             git diff --name-only --diff-filter=ACMR -z "$base_sha" "$latest_sha" > /tmp/changed-files
-          fi
 
-          if [ ! -s /tmp/changed-files ]; then
-            echo "No files need formatting."
-            exit 0
-          fi
+            if [ ! -s /tmp/changed-files ]; then
+              echo "No files need formatting on $branch."
+              git checkout --detach "$latest_sha"
+              continue
+            fi
 
-          xargs -0 -r pnpm exec prettier --write --ignore-unknown < /tmp/changed-files
+            xargs -0 -r pnpm exec prettier --write --ignore-unknown < /tmp/changed-files
+
+            if git diff --quiet; then
+              echo "$branch is already formatted."
+              git checkout --detach "$latest_sha"
+              continue
+            fi
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "style: format changed files [prettier]"
+            git push origin "HEAD:refs/heads/$branch"
+            git checkout --detach "origin/$branch"
+          done < <(git for-each-ref --format='%(refname)' refs/remotes/origin/)
 
       - name: Format entire branch
         if: github.event_name == 'workflow_dispatch'
-        run: pnpm format
-
-      - name: Commit formatting changes
+        env:
+          BRANCH: ${{ inputs.branch }}
         run: |
           set -euo pipefail
+
+          git fetch origin "$BRANCH"
+          git checkout -B "$BRANCH" "origin/$BRANCH"
+          pnpm format
 
           if git diff --quiet; then
             echo "Repository is already formatted."
@@ -115,4 +112,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           git commit -m "style: format changed files [prettier]"
-          git push origin HEAD:${{ inputs.branch || github.ref_name }}
+          git push origin "HEAD:refs/heads/$BRANCH"
