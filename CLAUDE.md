@@ -4,6 +4,8 @@
 
 Architectural decisions are recorded in `docs/adr/`.
 
+**Before making architecture-related changes, Claude should first inspect the file listing of `docs/adr/`.** Use the listing to identify the available ADRs. If an ADR filename is not self-explanatory, open and read that ADR before proceeding. Do not assume the meaning or scope of an ADR from its filename alone.
+
 Use the naming convention:
 
 ```text
