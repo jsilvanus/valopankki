@@ -2,7 +2,7 @@ name: Format
 
 on:
   pull_request:
-    types: [opened]
+    types: [opened, closed]
   schedule:
     - cron: '0 * * * *'
   workflow_dispatch:
@@ -22,12 +22,12 @@ concurrency:
 jobs:
   format:
     runs-on: ubuntu-latest
-    if: github.actor != 'github-actions[bot]'
+    if: github.actor != 'github-actions[bot]' && (github.event_name != 'pull_request' || github.event.action == 'opened' || github.event.pull_request.merged == true)
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref || '' }}
+          ref: ${{ github.event_name == 'pull_request' && github.event.action == 'opened' && github.event.pull_request.head.ref || '' }}
 
       - uses: pnpm/action-setup@v4
         with:
@@ -42,7 +42,7 @@ jobs:
         run: pnpm install --no-frozen-lockfile
 
       - name: Format pull request branch
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && github.event.action == 'opened'
         run: |
           set -euo pipefail
 
@@ -71,6 +71,26 @@ jobs:
           git add -A
           git commit -m "style: format changed files [prettier]"
           git push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Format main after merge
+        if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true
+        run: |
+          set -euo pipefail
+
+          git fetch origin main
+          git checkout -B main origin/main
+          pnpm format
+
+          if git diff --quiet; then
+            echo "Main is already formatted."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "style: format main after pull request merge [prettier]"
+          git push origin "HEAD:refs/heads/main"
 
       - name: Format pending branch changes
         if: github.event_name == 'schedule'
