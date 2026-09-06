@@ -4,7 +4,7 @@
 - Date: 2026-09-05
 - Decision owners: Valopankki project
 - Reviewers: As applicable
-- Related documents: ADR 001, ADR 0001, `docs/data_model`
+- Related documents: ADR 001, ADR 0001, `docs/05-security-and-data-regions.md`
 - Supersedes:
 - Superseded by:
 

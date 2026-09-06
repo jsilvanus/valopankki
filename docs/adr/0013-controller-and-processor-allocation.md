@@ -4,7 +4,7 @@
 - Date: 2026-09-05
 - Decision owners: Valopankki project
 - Reviewers: DPO, legal, and relevant organisational stakeholders
-- Related documents: `docs/data_model`, ADR 0001, ADR 0006
+- Related documents: `docs/05-security-and-data-regions.md`, `docs/07-decisions-and-open-questions.md`, ADR 0001, ADR 0006
 - Supersedes:
 - Superseded by:
 

@@ -4,7 +4,7 @@
 - Date: 2026-09-05
 - Decision owners: Valopankki project
 - Reviewers: As applicable
-- Related documents: `docs/data_model`, ADR 0001
+- Related documents: `docs/01-product-and-boundaries.md`, `docs/02-data-model.md`, ADR 0001
 - Supersedes:
 - Superseded by:
 
