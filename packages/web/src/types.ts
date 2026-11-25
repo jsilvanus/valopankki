@@ -75,6 +75,52 @@ export interface UsageLog {
   timestamp: string;
 }
 
-export type ActiveTab = 'brand-kit' | 'library' | 'usage-logs';
+export type ActiveTab = 'brand-kit' | 'library' | 'usage-logs' | 'admin';
+
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  createdAt: string;
+  updatedAt?: string;
+  assetCount: number;
+  memberCount: number;
+  usageCount: number;
+  webhookCount: number;
+  storageBytes: number;
+  brandKit?: {
+    id: string;
+    name: string;
+    primaryColors: string[];
+  } | null;
+}
+
+export interface NotificationHook {
+  id: string;
+  name: string;
+  url: string;
+  events: string[];
+  secret?: string | null;
+  active: boolean;
+  createdAt: string;
+  _count?: {
+    deliveries: number;
+  };
+}
+
+export interface NotificationDelivery {
+  id: string;
+  hookId: string;
+  event: string;
+  statusCode?: number | null;
+  success: boolean;
+  error?: string | null;
+  createdAt: string;
+  hook?: {
+    id: string;
+    name: string;
+    url: string;
+  };
+}
 
 export type FilterCategory = 'all' | 'svg' | 'png' | 'photo' | 'symbol';

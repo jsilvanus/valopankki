@@ -19,6 +19,8 @@ model Organization {
   brandKits   BrandKit[]
   collections Collection[]
   usageLogs   AssetUsageLog[]
+  notificationHooks      NotificationHook[]
+  notificationDeliveries NotificationDelivery[]
 
   @@map("organizations")
 }
@@ -170,4 +172,41 @@ model AssetUsageLog {
   @@index([orgId, timestamp])
   @@index([assetId])
   @@map("asset_usage_logs")
+}
+
+model NotificationHook {
+  id         String   @id @default(uuid()) @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  name       String
+  url        String
+  events     String[] @default([]) // 'asset.created', 'asset.updated', 'asset.deleted', 'asset.used'
+  secret     String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  organization Organization           @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  deliveries   NotificationDelivery[]
+
+  @@index([orgId, active])
+  @@map("notification_hooks")
+}
+
+model NotificationDelivery {
+  id         String   @id @default(uuid()) @db.Uuid
+  hookId     String   @map("hook_id") @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  event      String
+  payload    Json
+  statusCode Int?     @map("status_code")
+  success    Boolean
+  error      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  hook         NotificationHook @relation(fields: [hookId], references: [id], onDelete: Cascade)
+  organization Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([hookId, createdAt])
+  @@index([orgId, createdAt])
+  @@map("notification_deliveries")
 }

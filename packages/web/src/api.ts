@@ -1,9 +1,34 @@
-import type { Asset, BrandKit, UsageLog } from './types.js';
+import type {
+  Asset,
+  BrandKit,
+  UsageLog,
+  Tenant,
+  NotificationHook,
+  NotificationDelivery,
+} from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
+
+// Default auth header with superuser privileges to allow tenant control
 export const MOCK_AUTH_HEADER =
-  'Bearer mock:sub-web:kayttaja@riihimaenseurakunta.fi:Viestintä:parish/riihimaki/valopankki-all-admin';
+  'Bearer mock:super-admin:paakayttaja@riihimaenseurakunta.fi:Pääkäyttäjä:valopankki-superuser,parish/riihimaki/valopankki-all-admin';
+
+let activeParishSlug =
+  typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+    ? window.localStorage.getItem('valopankki_parish_slug') || 'riihimaki'
+    : 'riihimaki';
+
+export function getActiveParishSlug(): string {
+  return activeParishSlug;
+}
+
+export function setActiveParishSlug(slug: string): void {
+  activeParishSlug = slug.toLowerCase().trim();
+  if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
+    window.localStorage.setItem('valopankki_parish_slug', activeParishSlug);
+  }
+}
 
 // Client-side fallback storage when API server is not running
 let clientAssets: Asset[] = [...SAMPLE_ASSETS];
@@ -13,7 +38,7 @@ const clientUsageLogs: UsageLog[] = [...SAMPLE_USAGE_LOGS];
 function getHeaders(customHeaders: Record<string, string> = {}): HeadersInit {
   return {
     Authorization: MOCK_AUTH_HEADER,
-    'X-Parish-Slug': 'riihimaki',
+    'X-Parish-Slug': activeParishSlug,
     ...customHeaders,
   };
 }
@@ -238,4 +263,148 @@ export function logCanvaUsage(assetId: string, assetTitle: string, assetFormat: 
     timestamp: new Date().toISOString(),
   };
   clientUsageLogs.unshift(newLog);
+}
+
+// ==========================================
+// SUPERUSER & TENANT CONTROL
+// ==========================================
+
+export async function fetchTenants(): Promise<Tenant[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/admin/tenants`, {
+      headers: getHeaders({ Accept: 'application/json' }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch {
+    return [
+      {
+        id: 'org-riihimaki',
+        name: 'Riihimäen seurakunta',
+        slug: 'riihimaki',
+        createdAt: '2026-01-01T00:00:00Z',
+        assetCount: clientAssets.length,
+        memberCount: 8,
+        usageCount: clientUsageLogs.length,
+        webhookCount: 1,
+        storageBytes: 15485760,
+        brandKit: {
+          id: 'bk-riihimaki',
+          name: 'Riihimäen Pääbrändi',
+          primaryColors: clientBrandKit.primaryColors,
+        },
+      },
+    ];
+  }
+}
+
+export async function createTenant(data: {
+  name: string;
+  slug: string;
+  primaryColors?: string[];
+}): Promise<Tenant> {
+  const res = await fetch(`${API_BASE}/api/v1/admin/tenants`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
+export async function fetchPlatformStats(): Promise<{
+  totalTenants: number;
+  totalAssets: number;
+  totalUsages: number;
+  totalWebhookDeliveries: number;
+  totalStorageBytes: number;
+}> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/admin/stats`, {
+      headers: getHeaders({ Accept: 'application/json' }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch {
+    return {
+      totalTenants: 1,
+      totalAssets: clientAssets.length,
+      totalUsages: clientUsageLogs.length,
+      totalWebhookDeliveries: 0,
+      totalStorageBytes: 15485760,
+    };
+  }
+}
+
+// ==========================================
+// ACTIVE NOTIFICATION HOOKS (WEBHOOKS)
+// ==========================================
+
+export async function fetchNotificationHooks(): Promise<NotificationHook[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/notifications/hooks`, {
+      headers: getHeaders({ Accept: 'application/json' }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function createNotificationHook(data: {
+  name: string;
+  url: string;
+  events?: string[] | undefined;
+  secret?: string | undefined;
+}): Promise<NotificationHook> {
+  const res = await fetch(`${API_BASE}/api/v1/notifications/hooks`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.message || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
+export async function deleteNotificationHook(id: string): Promise<boolean> {
+  const res = await fetch(`${API_BASE}/api/v1/notifications/hooks/${id}`, {
+    method: 'DELETE',
+    headers: getHeaders(),
+  });
+  return res.ok;
+}
+
+export async function testNotificationHook(
+  id: string,
+  event = 'asset.used',
+): Promise<{
+  dispatched: boolean;
+  result: { success: boolean; statusCode?: number; error?: string };
+}> {
+  const res = await fetch(`${API_BASE}/api/v1/notifications/hooks/${id}/test`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ event }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+export async function fetchNotificationDeliveries(): Promise<NotificationDelivery[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/v1/notifications/deliveries`, {
+      headers: getHeaders({ Accept: 'application/json' }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
+  } catch {
+    return [];
+  }
 }

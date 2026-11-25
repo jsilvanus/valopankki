@@ -25,6 +25,7 @@ export interface AuthContext {
   name: string;
   parishSlug: string;
   orgId: string;
+  isSuperuser: boolean;
   rights: ValopankkiRight[];
   canAccess(collection: string, requiredLevel: RightsLevel): boolean;
 }
@@ -33,6 +34,17 @@ declare module 'fastify' {
   interface FastifyRequest {
     auth?: AuthContext;
   }
+}
+
+export function isSuperuserGroup(group: string): boolean {
+  const trimmed = group.trim().toLowerCase();
+  return (
+    trimmed === 'valopankki-superuser' ||
+    trimmed === 'valopankki-platform-admin' ||
+    trimmed === 'system:superuser' ||
+    trimmed === 'role:superuser' ||
+    trimmed === 'valopankki-all-admin'
+  );
 }
 
 /**
@@ -156,6 +168,7 @@ export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'view
 
     try {
       const payload = await verifyTunnusToken(token);
+      const isSuperuser = payload.groups.some(isSuperuserGroup);
       const parsedRights = payload.groups
         .map(parseValopankkiGroup)
         .filter((r): r is ValopankkiRight => r !== null);
@@ -170,8 +183,9 @@ export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'view
         parishSlug = found?.parish || 'riihimaki';
       }
 
-      // Check if user has required level
-      const hasAccess = evaluateAccess(parsedRights, parishSlug, minCollection, minLevel);
+      // Check if user has required level (superusers always have full access)
+      const hasAccess =
+        isSuperuser || evaluateAccess(parsedRights, parishSlug, minCollection, minLevel);
       if (!hasAccess && parsedRights.length > 0 && !parsedRights.some((r) => r.level === 'admin')) {
         return reply.status(403).send({
           statusCode: 403,
@@ -212,9 +226,10 @@ export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'view
         name: payload.name,
         parishSlug,
         orgId: org.id,
+        isSuperuser,
         rights: parsedRights,
         canAccess: (collection: string, requiredLevel: RightsLevel) =>
-          evaluateAccess(parsedRights, parishSlug, collection, requiredLevel),
+          isSuperuser || evaluateAccess(parsedRights, parishSlug, collection, requiredLevel),
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Invalid token';
@@ -223,6 +238,28 @@ export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'view
         error: 'Unauthorized',
         message: msg,
         code: 'AUTH_FAILED',
+      });
+    }
+  };
+}
+
+/**
+ * Fastify preHandler hook to enforce superuser / platform admin access
+ */
+export function requireSuperuser() {
+  const authMiddleware = requireAuth();
+  return async function authenticateSuperuser(request: FastifyRequest, reply: FastifyReply) {
+    if (!request.auth) {
+      await authMiddleware(request, reply);
+      if (reply.sent) return;
+    }
+
+    if (!request.auth?.isSuperuser) {
+      return reply.status(403).send({
+        statusCode: 403,
+        error: 'Forbidden',
+        message: 'Superuser / Platform Admin privilege required',
+        code: 'SUPERUSER_REQUIRED',
       });
     }
   };

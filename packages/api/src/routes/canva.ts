@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
 import { getPresignedDownloadUrl, getObjectBuffer } from '../storage.js';
+import { dispatchNotification } from '../notifications/dispatcher.js';
 
 export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // All canva routes require viewer auth
@@ -353,6 +354,22 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         // 2. Generate presigned download URL for Canva to fetch original master
         const downloadUrl = await getPresignedDownloadUrl(asset.s3OriginalKey, 900);
+
+        dispatchNotification(auth.orgId, 'asset.used', {
+          asset: {
+            id: asset.id,
+            title: asset.title,
+            format: asset.format,
+            kind: asset.kind,
+          },
+          context: {
+            channel: body.channel || 'canva',
+            userId: auth.userId,
+            clientIp: request.ip,
+            canvaDesignId: body.canvaDesignId || undefined,
+            canvaDesignTitle: body.canvaDesignTitle || undefined,
+          },
+        }).catch(() => {});
 
         return {
           usageId: log.id,

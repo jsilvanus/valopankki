@@ -16,6 +16,7 @@ import {
   deleteObject,
 } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
+import { dispatchNotification } from '../notifications/dispatcher.js';
 import type { RightsLevel } from '../auth.js';
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
@@ -483,6 +484,20 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           const directS3Url = await getPresignedDownloadUrl(s3Key, 3600);
           const trackedUrl = `${publicUrl}/api/v1/assets/${asset.id}/download-start?variant=${variantType}&purpose=${encodeURIComponent(args.purpose || 'MCP')}`;
 
+          dispatchNotification(auth.orgId, 'asset.used', {
+            asset: {
+              id: asset.id,
+              title: asset.title,
+              format: asset.format,
+              kind: asset.kind,
+            },
+            context: {
+              channel: 'mcp_download_url',
+              userId: auth.userId,
+              canvaDesignTitle: args.purpose || `Download URL issued via MCP (${variantType})`,
+            },
+          }).catch(() => {});
+
           return {
             url: args.tracked_download !== false ? trackedUrl : directS3Url,
             directS3Url,
@@ -570,6 +585,20 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             });
 
             const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
+
+            dispatchNotification(auth.orgId, 'asset.used', {
+              asset: {
+                id: asset.id,
+                title: asset.title,
+                format: asset.format,
+                kind: asset.kind,
+              },
+              context: {
+                channel: 'mcp',
+                userId: auth.userId,
+                canvaDesignTitle: `[${args.agent_name} -> ${args.target_platform || 'mcp-agent'}] ${args.purpose}`,
+              },
+            }).catch(() => {});
 
             return {
               usageLogId: log.id,
@@ -733,6 +762,21 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
           // 2. Process variants via sharp (asset is now committed in DB)
           const variantResult = await processAssetVariants(auth.orgId, asset.id);
+
+          dispatchNotification(auth.orgId, 'asset.created', {
+            asset: {
+              id: asset.id,
+              title: asset.title,
+              format: asset.format,
+              kind: asset.kind,
+              fileName: asset.fileName,
+              tags: asset.tags,
+            },
+            context: {
+              channel: 'mcp_upload',
+              userId: auth.userId,
+            },
+          }).catch(() => {});
 
           // 3. Record upload log
           await withTenant(auth.orgId, async (tx) => {

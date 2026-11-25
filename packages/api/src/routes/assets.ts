@@ -9,6 +9,7 @@ import {
   deleteObject,
 } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
+import { dispatchNotification } from '../notifications/dispatcher.js';
 
 export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Public/viewer access for browsing
@@ -174,6 +175,23 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           include: { variants: true },
         });
 
+        if (updated) {
+          dispatchNotification(auth.orgId, 'asset.created', {
+            asset: {
+              id: updated.id,
+              title: updated.title,
+              format: updated.format,
+              kind: updated.kind,
+              fileName: updated.fileName,
+              fileSizeBytes: updated.fileSizeBytes.toString(),
+              tags: updated.tags,
+            },
+            context: {
+              userId: auth.userId,
+            },
+          }).catch(() => {});
+        }
+
         return {
           ...updated,
           fileSizeBytes: updated?.fileSizeBytes.toString(),
@@ -320,6 +338,21 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
 
+        dispatchNotification(auth.orgId, 'asset.used', {
+          asset: {
+            id: asset.id,
+            title: asset.title,
+            format: asset.format,
+            kind: asset.kind,
+          },
+          context: {
+            channel: q.channel || 'web_download',
+            userId: auth.userId,
+            clientIp: request.ip,
+            canvaDesignTitle: q.purpose || `Download started (${variantType})`,
+          },
+        }).catch(() => {});
+
         if (shouldRedirect) {
           return reply.redirect(downloadUrl, 302);
         }
@@ -329,6 +362,83 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           usageLogId: log.id,
           variant: variantType,
           expiresInSeconds: 3600,
+        };
+      });
+    },
+  );
+
+  // PATCH /:id — Update asset metadata
+  app.patch(
+    '/:id',
+    {
+      preHandler: [requireAuth('all', 'editor')],
+      schema: {
+        description: 'Update media asset metadata (title, description, tags, status, isBrandAsset)',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+      const body = (request.body || {}) as {
+        title?: string;
+        description?: string;
+        tags?: string[];
+        status?: string;
+        isBrandAsset?: boolean;
+        kind?: string;
+      };
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+
+        if (!asset) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        const updated = await tx.asset.update({
+          where: { id },
+          data: {
+            title: body.title ?? asset.title,
+            description: body.description !== undefined ? body.description : asset.description,
+            tags: body.tags ?? asset.tags,
+            status: body.status ?? asset.status,
+            isBrandAsset: body.isBrandAsset !== undefined ? body.isBrandAsset : asset.isBrandAsset,
+            kind: body.kind ?? asset.kind,
+          },
+          include: { variants: true },
+        });
+
+        dispatchNotification(auth.orgId, 'asset.updated', {
+          asset: {
+            id: updated.id,
+            title: updated.title,
+            format: updated.format,
+            kind: updated.kind,
+            fileName: updated.fileName,
+            tags: updated.tags,
+          },
+          context: {
+            userId: auth.userId,
+            changes: body,
+          },
+        }).catch(() => {});
+
+        return {
+          ...updated,
+          fileSizeBytes: updated.fileSizeBytes.toString(),
+          variants: updated.variants.map((v) => ({
+            ...v,
+            fileSizeBytes: v.fileSizeBytes.toString(),
+          })),
         };
       });
     },
@@ -372,6 +482,18 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         // Delete from database (cascades variants)
         await tx.asset.delete({ where: { id } });
+
+        dispatchNotification(auth.orgId, 'asset.deleted', {
+          asset: {
+            id: asset.id,
+            title: asset.title,
+            format: asset.format,
+            kind: asset.kind,
+          },
+          context: {
+            userId: auth.userId,
+          },
+        }).catch(() => {});
 
         return { ok: true, deletedId: id };
       });

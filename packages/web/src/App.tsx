@@ -15,7 +15,8 @@ import { MediaLibraryView } from './components/MediaLibraryView.js';
 import { UsageLogView } from './components/UsageLogView.js';
 import { AssetDetailModal } from './components/AssetDetailModal.js';
 import { UploadModal } from './components/UploadModal.js';
-import { Palette, Image as ImageIcon, History, Check } from 'lucide-react';
+import { TenantManagementView } from './components/TenantManagementView.js';
+import { Palette, Image as ImageIcon, History, Check, Building2 } from 'lucide-react';
 
 export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('brand-kit');
@@ -92,7 +93,10 @@ export function App() {
   return (
     <div className="app-shell">
       {/* Top Header */}
-      <Header onOpenUpload={() => setIsUploadOpen(true)} />
+      <Header
+        onOpenUpload={() => setIsUploadOpen(true)}
+        onOpenAdmin={() => setActiveTab('admin')}
+      />
 
       {/* Navigation Tab Bar */}
       <nav className="nav-tabs-bar" aria-label="Näkymävalitsin">
@@ -125,6 +129,15 @@ export function App() {
             <span>Käyttöloki</span>
             <span className="badge-count">{usageLogs.length}</span>
           </button>
+
+          <button
+            type="button"
+            className={`nav-tab-button ${activeTab === 'admin' ? 'active' : ''}`}
+            onClick={() => setActiveTab('admin')}
+          >
+            <Building2 size={18} />
+            <span>Ylläpito &amp; Ilmoitukset</span>
+          </button>
         </div>
       </nav>
 
@@ -149,6 +162,15 @@ export function App() {
         )}
 
         {activeTab === 'usage-logs' && <UsageLogView logs={usageLogs} />}
+
+        {activeTab === 'admin' && (
+          <TenantManagementView
+            onTenantChanged={() => {
+              loadData();
+            }}
+            showToast={showToast}
+          />
+        )}
       </main>
 
       {/* Asset Detail Modal */}

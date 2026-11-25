@@ -363,6 +363,25 @@
           }
         }
       },
+      "patch": {
+        "tags": ["Assets"],
+        "description": "Update media asset metadata (title, description, tags, status, isBrandAsset)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
       "delete": {
         "tags": ["Assets"],
         "description": "Delete an asset and its rendered variants",
@@ -593,6 +612,188 @@
             "required": false
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/hooks": {
+      "get": {
+        "tags": ["Notification Hooks"],
+        "description": "List active notification webhook hooks for the current tenant",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "tags": ["Notification Hooks"],
+        "description": "Register a new webhook notification hook for asset events",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/hooks/{id}": {
+      "put": {
+        "tags": ["Notification Hooks"],
+        "description": "Update webhook configuration or active status",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Notification Hooks"],
+        "description": "Delete a webhook notification hook",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/hooks/{id}/test": {
+      "post": {
+        "tags": ["Notification Hooks"],
+        "description": "Send a test notification event to a specific webhook",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/deliveries": {
+      "get": {
+        "tags": ["Notification Hooks"],
+        "description": "Get recent webhook delivery logs with status codes and payloads",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tenants": {
+      "get": {
+        "tags": ["Superuser / Tenant Control"],
+        "description": "Superuser: List all parish organizations and system stats",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "post": {
+        "tags": ["Superuser / Tenant Control"],
+        "description": "Superuser: Provision a new parish organization tenant",
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/tenants/{slug}": {
+      "get": {
+        "tags": ["Superuser / Tenant Control"],
+        "description": "Superuser: Get organization details by slug",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "put": {
+        "tags": ["Superuser / Tenant Control"],
+        "description": "Superuser: Update organization name or slug",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Superuser / Tenant Control"],
+        "description": "Superuser: Delete an organization and its resources",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "slug",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/stats": {
+      "get": {
+        "tags": ["Superuser / Tenant Control"],
+        "description": "Superuser: Platform-wide summary statistics",
         "responses": {
           "200": {
             "description": "Default Response"
