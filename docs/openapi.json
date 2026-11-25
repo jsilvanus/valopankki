@@ -401,6 +401,64 @@
         }
       }
     },
+    "/api/v1/assets/{id}/download-start": {
+      "get": {
+        "tags": [
+          "Assets"
+        ],
+        "description": "Tracked asset download: records download_started event to AssetUsageLog and redirects to presigned S3 URL",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "default": "original"
+            },
+            "in": "query",
+            "name": "variant",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "default": "mcp_download"
+            },
+            "in": "query",
+            "name": "channel",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "purpose",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "boolean",
+              "default": true
+            },
+            "in": "query",
+            "name": "redirect",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/brand-kit/": {
       "get": {
         "tags": [
@@ -569,6 +627,38 @@
             "required": false
           }
         ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/mcp": {
+      "post": {
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "get": {
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      },
+      "delete": {
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/.well-known/oauth-protected-resource/mcp": {
+      "get": {
         "responses": {
           "200": {
             "description": "Default Response"

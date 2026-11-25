@@ -235,6 +235,90 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     }
   );
 
+  // GET tracked download start: records usage log and redirects (302) to S3 presigned URL
+  app.get(
+    '/:id/download-start',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description: 'Tracked asset download: records download_started event to AssetUsageLog and redirects to presigned S3 URL',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+        querystring: {
+          type: 'object',
+          properties: {
+            variant: { type: 'string', default: 'original' },
+            channel: { type: 'string', default: 'mcp_download' },
+            purpose: { type: 'string' },
+            redirect: { type: 'boolean', default: true },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+      const q = (request.query || {}) as {
+        variant?: string;
+        channel?: string;
+        purpose?: string;
+        redirect?: boolean | string;
+      };
+
+      const variantType = q.variant || 'original';
+      const shouldRedirect = q.redirect !== false && q.redirect !== 'false';
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+
+        if (!asset) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        let s3Key = asset.s3OriginalKey;
+        if (variantType !== 'original') {
+          const match = asset.variants.find((v) => v.variantType === variantType);
+          if (match) {
+            s3Key = match.s3Key;
+          }
+        }
+
+        // Record download_started in AssetUsageLog
+        const log = await tx.assetUsageLog.create({
+          data: {
+            orgId: auth.orgId,
+            assetId: asset.id,
+            userId: auth.userId,
+            channel: q.channel || 'mcp_download',
+            canvaDesignTitle: q.purpose || `Download started (${variantType})`,
+            clientIp: request.ip,
+            userAgent: request.headers['user-agent'] || null,
+          },
+        });
+
+        const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
+
+        if (shouldRedirect) {
+          return reply.redirect(downloadUrl, 302);
+        }
+
+        return {
+          downloadUrl,
+          usageLogId: log.id,
+          variant: variantType,
+          expiresInSeconds: 3600,
+        };
+      });
+    }
+  );
+
   // DELETE asset
   app.delete(
     '/:id',
