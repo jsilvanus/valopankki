@@ -167,15 +167,94 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
   app.get('/mcp', async (_request, reply) => reply.code(405).send(methodNotAllowed()));
   app.delete('/mcp', async (_request, reply) => reply.code(405).send(methodNotAllowed()));
 
-  // 4. RFC 9728 Discovery endpoint
-  app.get('/.well-known/oauth-protected-resource/mcp', async (request, reply) => {
-    const publicUrl = getPublicUrl(request);
+  // 4. RFC 9728 Discovery endpoints
+  const sendProtectedResource = (req: { protocol: string; hostname: string }, reply: any) => {
+    const publicUrl = getPublicUrl(req);
     const issuer = options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
     return reply.send({
       resource: `${publicUrl}/mcp`,
-      authorization_servers: [issuer],
-      scopes_supported: ['viewer', 'uploader', 'editor', 'admin'],
+      authorization_servers: [issuer, publicUrl],
+      scopes_supported: ['viewer', 'uploader', 'editor', 'admin', 'mcp'],
       bearer_methods_supported: ['header'],
     });
+  };
+
+  app.get('/.well-known/oauth-protected-resource/mcp', async (request, reply) =>
+    sendProtectedResource(request, reply)
+  );
+  app.get('/.well-known/oauth-protected-resource', async (request, reply) =>
+    sendProtectedResource(request, reply)
+  );
+
+  // 5. RFC 8414 Authorization Server Metadata
+  app.get('/.well-known/oauth-authorization-server', async (request, reply) => {
+    const publicUrl = getPublicUrl(request);
+    return reply.send({
+      issuer: publicUrl,
+      authorization_endpoint: `${publicUrl}/oauth/authorize`,
+      token_endpoint: `${publicUrl}/oauth/token`,
+      response_types_supported: ['code'],
+      grant_types_supported: ['authorization_code', 'refresh_token'],
+      code_challenge_methods_supported: ['S256'],
+      token_endpoint_auth_methods_supported: ['none', 'client_secret_post'],
+      scopes_supported: ['viewer', 'uploader', 'editor', 'admin', 'mcp'],
+    });
+  });
+
+  // 6. Non-Destructive OAuth 2.0 PKCE Relay to Tunnus OIDC
+  app.get('/oauth/authorize', async (request, reply) => {
+    const publicUrl = getPublicUrl(request);
+    const issuer = options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+    const q = (request.query || {}) as Record<string, string | undefined>;
+
+    // Build target authorization URL at Tunnus OIDC (/auth)
+    const authUrl = new URL(`${issuer.replace(/\/+$/, '')}/auth`);
+    for (const [key, value] of Object.entries(q)) {
+      if (value !== undefined) {
+        authUrl.searchParams.set(key, value);
+      }
+    }
+    // Ensure resource parameter is bound to Valopankki's MCP endpoint
+    if (!authUrl.searchParams.has('resource')) {
+      authUrl.searchParams.set('resource', `${publicUrl}/mcp`);
+    }
+
+    return reply.redirect(authUrl.toString(), 302);
+  });
+
+  app.post('/oauth/token', async (request, reply) => {
+    const publicUrl = getPublicUrl(request);
+    const issuer = options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+    const body = (request.body || {}) as Record<string, string | undefined>;
+
+    reply.header('Cache-Control', 'no-store');
+
+    const formBody = new URLSearchParams();
+    for (const [key, value] of Object.entries(body)) {
+      if (value !== undefined) formBody.set(key, value);
+    }
+    if (!formBody.has('resource')) {
+      formBody.set('resource', `${publicUrl}/mcp`);
+    }
+
+    try {
+      const response = await fetch(`${issuer.replace(/\/+$/, '')}/token`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json',
+        },
+        body: formBody.toString(),
+      });
+
+      const data = await response.json().catch(() => null);
+      return reply.code(response.status).send(data || { error: 'invalid_request' });
+    } catch (err) {
+      return reply.code(502).send({
+        error: 'server_error',
+        message: 'Failed to relay token request to Tunnus OIDC',
+        detail: err instanceof Error ? err.message : String(err),
+      });
+    }
   });
 }

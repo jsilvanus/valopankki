@@ -102,8 +102,38 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
       expect(res.statusCode).toBe(200);
       const json = res.json();
       expect(json.resource).toContain('/mcp');
-      expect(json.scopes_supported).toEqual(['viewer', 'uploader', 'editor', 'admin']);
+      expect(json.scopes_supported).toEqual(['viewer', 'uploader', 'editor', 'admin', 'mcp']);
       expect(json.authorization_servers).toBeDefined();
+    });
+
+    it('serves RFC 8414 authorization server metadata at /.well-known/oauth-authorization-server', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/.well-known/oauth-authorization-server',
+      });
+
+      expect(res.statusCode).toBe(200);
+      const json = res.json();
+      expect(json.authorization_endpoint).toContain('/oauth/authorize');
+      expect(json.token_endpoint).toContain('/oauth/token');
+      expect(json.code_challenge_methods_supported).toContain('S256');
+    });
+
+    it('relays GET /oauth/authorize to Tunnus OIDC preserving PKCE parameters and adding resource', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: '/oauth/authorize?response_type=code&client_id=valopankki-mcp-client&redirect_uri=http%3A%2F%2Flocalhost%3A9999%2Fcallback&code_challenge=xyz789&code_challenge_method=S256&state=state_abc&scope=viewer',
+      });
+
+      expect(res.statusCode).toBe(302);
+      const targetUrl = new URL(res.headers.location as string);
+      expect(targetUrl.pathname).toBe('/auth');
+      expect(targetUrl.searchParams.get('client_id')).toBe('valopankki-mcp-client');
+      expect(targetUrl.searchParams.get('redirect_uri')).toBe('http://localhost:9999/callback');
+      expect(targetUrl.searchParams.get('code_challenge')).toBe('xyz789');
+      expect(targetUrl.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(targetUrl.searchParams.get('state')).toBe('state_abc');
+      expect(targetUrl.searchParams.get('resource')).toContain('/mcp');
     });
 
     it('responds to HEAD /mcp with 200 OK', async () => {
