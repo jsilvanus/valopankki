@@ -189,13 +189,15 @@ Authorization: Bearer <token>
 ---
 
 ### 3.5 `POST /api/canva/v1/assets/:id/use` (Insert & Track Usage)
-**Called by the Canva app when the user selects or inserts an asset into their design.**
+**Called by the Canva app when the user selects or inserts an asset into their design, or when reporting an individual asset export.**
 
 This endpoint serves two critical purposes:
-1. **Records an immutable entry** in `AssetUsageLog` capturing the Canva context (`designId`, `designTitle`, timestamp, user).
+1. **Records an immutable entry** in `AssetUsageLog` capturing the Canva context (`designId`, `designTitle`, timestamp, user) and the specific lifecycle phase:
+   - `action: "inserted"`: Asset inserted onto the Canva design canvas.
+   - `action: "exported"`: Design containing the asset was exported / published (to PiProgram, Sissi, ATEM, or downloaded).
 2. **Returns the high-resolution master asset metadata & download URL** for Canva's `@canva/asset` `upload()` API or direct element placement.
 
-#### Request
+#### Request (Insertion onto Canvas)
 ```http
 POST /api/canva/v1/assets/d71b8b2e-2a2b-4d44-9333-e7f0b5d90301/use HTTP/1.1
 Authorization: Bearer <token>
@@ -204,7 +206,23 @@ Content-Type: application/json
 {
   "canvaDesignId": "DAGXYZ12345",
   "canvaDesignTitle": "Pääsiäisen messuilmoitus Instagram",
-  "channel": "canva"
+  "channel": "canva",
+  "action": "inserted"
+}
+```
+
+#### Request (Export / Publish from Canva or Destination)
+```http
+POST /api/canva/v1/assets/d71b8b2e-2a2b-4d44-9333-e7f0b5d90301/use HTTP/1.1
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "canvaDesignId": "DAGXYZ12345",
+  "canvaDesignTitle": "Pääsiäisen messuilmoitus Instagram",
+  "channel": "canva",
+  "action": "exported",
+  "exportTarget": "piprogram"
 }
 ```
 
@@ -221,7 +239,45 @@ Content-Type: application/json
     "height": 1200,
     "downloadUrl": "https://s3.shared.local/valopankki/riihimaki/assets/d71b8b2e/original.svg?X-Amz-Signature=..."
   },
+  "action": "inserted",
   "recordedAt": "2026-11-25T17:05:00Z"
+}
+```
+
+---
+
+### 3.6 `POST /api/canva/v1/audit/export` (Design Export Report)
+**Called when a design is exported or published.**
+
+Can be invoked by:
+- The companion Canva app (`dev/canva-pieco-app`) right after export completes.
+- Downstream targets (such as **PiGateway** / **PiProgram** or **Sissi Signage**) when receiving or displaying a package with a known `canvaDesignId`.
+
+If `assetIds` is provided, the export is recorded for those specific assets. If omitted, Valopankki automatically resolves all assets previously registered as `inserted` into that `canvaDesignId` and logs corresponding `exported` audit records.
+
+#### Request
+```http
+POST /api/canva/v1/audit/export HTTP/1.1
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "canvaDesignId": "DAGXYZ12345",
+  "canvaDesignTitle": "Pääsiäisen messuilmoitus Instagram",
+  "channel": "canva",
+  "exportTarget": "piprogram",
+  "assetIds": ["d71b8b2e-2a2b-4d44-9333-e7f0b5d90301"],
+  "exportedAt": "2026-11-25T17:30:00Z"
+}
+```
+
+#### Response (`200 OK`)
+```json
+{
+  "recorded": 1,
+  "canvaDesignId": "DAGXYZ12345",
+  "exportTarget": "piprogram",
+  "recordedAt": "2026-11-25T17:30:00Z"
 }
 ```
 
@@ -280,11 +336,13 @@ export interface ValopankkiAssetUsageRequest {
   canvaDesignId?: string;
   canvaDesignTitle?: string;
   channel?: 'canva';
+  action?: 'inserted' | 'exported';
+  exportTarget?: 'piprogram' | 'sissi' | 'signage' | 'atem' | 'canva_download' | string;
 }
 
 export interface ValopankkiAssetUsageResponse {
   usageId: string;
-  asset: {
+  asset?: {
     id: string;
     title: string;
     format: ValopankkiAssetFormat;
@@ -293,7 +351,17 @@ export interface ValopankkiAssetUsageResponse {
     height: number | null;
     downloadUrl: string;
   };
+  action: 'inserted' | 'exported';
   recordedAt: string;
+}
+
+export interface ValopankkiExportAuditReport {
+  canvaDesignId: string;
+  canvaDesignTitle?: string;
+  channel?: 'canva';
+  exportTarget: string;
+  assetIds?: string[];
+  exportedAt?: string;
 }
 ```
 
