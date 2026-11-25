@@ -16,6 +16,7 @@
 The system serves first as a centralized **Brand Kit and Media Library** that manages multi-format visual assets—including **SVGs** (vector parish logos, emblems, liturgical symbols), **PNGs** (transparent badges, cutouts), **photos**, and **graphics**.
 
 The platform provides:
+
 1. **A responsive Media Library UI** for uploading, organizing, and discovering parish brand assets and imagery.
 2. **Automated Multi-Variant Generation** (inspired by `piprogram`), creating fast thumbnails, web previews, and canonical broadcast/social resolutions while preserving lossless vector originals.
 3. **A Dedicated Canva API (`/api/canva/v1/`)**, completely separate from internal administration endpoints, allowing Canva designers (`dev/canva-pieco-app`) to browse thumbnails in the sidebar and insert high-resolution assets into designs.
@@ -157,6 +158,7 @@ User and role management, payment batch processing, consent audit, system config
 Valopankki is designed as a **multi-tenant platform** from day one. This means multiple parishes or organizations can use a single deployment, each with fully isolated data.
 
 **Core principles:**
+
 - Every data table that contains organization-specific data has an `org_id` column
 - All API queries are scoped by the current user's active organization
 - A user can belong to multiple organizations (e.g., a photographer contributing to two parishes, or a diocese admin overseeing several parishes)
@@ -164,21 +166,25 @@ Valopankki is designed as a **multi-tenant platform** from day one. This means m
 - S3 storage is namespaced by organization: `/{org_id}/originals/...`, `/{org_id}/thumbnails/...`
 
 **Organization types:**
+
 - **Parish** — the primary unit. Manages its own images, users, consent, and payments.
 - **Diocese** — a future possibility. Could have read access across its parishes' libraries.
 - **Custom** — any organization that wants to use Valopankki (e.g., a church camp organization, a missions organization)
 
 **Data isolation:**
+
 - Strict: an org can never accidentally see another org's data
 - Application-level enforcement via middleware (every request injects `org_id` from session)
 - Database-level enforcement via PostgreSQL Row-Level Security (RLS) policies as a safety net
 
 **Organization management:**
+
 - Super-admin (platform level) can create new organizations
 - Each organization has its own admin(s) who manage users and settings within their org
 - Organization settings: name, logo, consent text customization, payment configuration, church year calendar preferences
 
 **Future: Cross-organization sharing (marketplace)**
+
 - Not built now, but the architecture supports it
 - An image could be flagged as "available for sharing" with other orgs
 - A shared marketplace view would show images from all participating orgs
@@ -199,11 +205,13 @@ Valopankki is designed as a **multi-tenant platform** from day one. This means m
 ### 6.1 Events & Upload Links
 
 **Event creation** (by curator or comms person):
+
 - Name, date, location, description
 - Generates a unique upload link and QR code
 - QR code can be printed on event programs, displayed on digital signage, shared in WhatsApp groups
 
 **Event upload page** (no login required):
+
 - Mobile-optimized, works on phone camera roll
 - Contributor enters: name and email
 - Selects photos from camera roll
@@ -219,12 +227,14 @@ Valopankki is designed as a **multi-tenant platform** from day one. This means m
 ### 6.2 Upload Module
 
 **For volunteers** (via event/invite link):
+
 - Minimal flow: drop photos → people identifiable? → done
 - Defaults: **free, all channels enabled**
 - No pricing fields visible unless explicitly expanded ("Want to set a price?")
 - Batch upload with shared defaults
 
 **For photographers** (logged-in account):
+
 - Richer upload view
 - Batch upload with shared defaults (event, price, channels) and per-image override
 - Draft mode — save uploads and return to complete metadata/consent later
@@ -233,6 +243,7 @@ Valopankki is designed as a **multi-tenant platform** from day one. This means m
 - Allowed channels: social media, web pages, print (checkboxes)
 
 **Automatic processing on upload:**
+
 - EXIF extraction (date, camera; GPS stripped from public copies)
 - Resolution and DPI detection
 - Quality badge assignment:
@@ -320,11 +331,13 @@ Store which version of the consent text was used for each record. Changes to the
 **Image flow:** Upload → Draft → Ready for review → Curator review → Published (visible in library)
 
 **Review queue:**
+
 - Incoming images as thumbnail grid
 - Quick-action buttons: approve, reject (with reason), flag for more info
 - Consent status indicator per image (all people consented? any pending?)
 
 **Curator actions:**
+
 - Approve / reject with reason (reason sent to uploader)
 - Add/edit tags and descriptions
 - Flag quality issues
@@ -333,17 +346,20 @@ Store which version of the consent text was used for each record. Changes to the
 - Assign to seasonal or curated collections
 
 **Quality gates for publishing:**
+
 - Minimum resolution for allowed channels
 - All consent records complete (no pending)
 - At least one channel selected
 
 **Photo Briefs / "Wanted" Board:**
+
 - Curator creates briefs: "We need autumn exterior shots of the church," "Looking for candid photos from youth activities"
 - Briefs visible to logged-in uploaders
 - Photographers can respond by uploading tagged to a brief
 - Brief includes suggested price range and preferred style
 
 **Curated Collections:**
+
 - "Advent 2026," "Summer camp highlights," "Church exteriors all seasons," "Confirmation"
 - Featured sets in the library for consumers
 
@@ -352,6 +368,7 @@ Store which version of the consent text was used for each record. Changes to the
 The consumer-facing heart of the app. Must feel like a professional stock photo site.
 
 **Visual-first grid:**
+
 - Large thumbnails, minimal clutter
 - On each thumbnail:
   - Channel icons (📱 social, 🌐 web, 🖨️ print)
@@ -360,6 +377,7 @@ The consumer-facing heart of the app. Must feel like a professional stock photo 
 - Priced images show watermarked preview
 
 **Search and filters:**
+
 - Channel availability (social, web, print)
 - Price (free / paid / max budget)
 - Color palette (click a dominant color → find matching images)
@@ -371,6 +389,7 @@ The consumer-facing heart of the app. Must feel like a professional stock photo 
 - Brief (photos responding to a specific brief)
 
 **Image detail view:**
+
 - Large preview
 - Crop ratio overlay tool (visual guide only, non-destructive):
   - Instagram square (1:1)
@@ -385,6 +404,7 @@ The consumer-facing heart of the app. Must feel like a professional stock photo 
 - Download options
 
 **Download options with platform presets:**
+
 - Original (full resolution, as uploaded)
 - Print-optimized (full res, high-quality JPEG or TIFF)
 - Web-optimized (sRGB, 72 DPI, max 2000px)
@@ -400,6 +420,7 @@ The consumer-facing heart of the app. Must feel like a professional stock photo 
 **Critical rule:** Only fully cleared images appear. No "pending consent" indicators, no greyed-out images. If it's not ready, it doesn't exist in this view.
 
 **Freshness helpers:**
+
 - "Not yet used" filter — images nobody has downloaded yet
 - "Recently used by you" section — avoid repetition
 - "New arrivals" — latest published images
@@ -417,6 +438,7 @@ The consumer-facing heart of the app. Must feel like a professional stock photo 
 #### Volunteer View ("My Contributions")
 
 Simple, warm, gratitude-focused:
+
 - Photo grid of your uploads
 - Per-image: "Used X times"
 - Total: "You've contributed 47 photos this year. Thank you! 🙏"
@@ -427,6 +449,7 @@ Simple, warm, gratitude-focused:
 #### Photographer View ("My Portfolio")
 
 Everything above, plus:
+
 - Earnings summary: total earned, pending, last payment
 - Per-image usage and revenue breakdown
 - Price management per image or bulk
@@ -438,12 +461,14 @@ Everything above, plus:
 #### Usage Notifications (both)
 
 Optional email when your photo is used:
+
 - "Your photo from the Midsummer Service was shared on the parish Instagram today!"
 - Include context (which channel, date)
 
 #### Annual Summary (both)
 
 Year-end email (January):
+
 - Photos contributed, times used, earnings (if any), most popular photo
 - Warm, appreciative tone
 - For photographers: annual total for tax reference
@@ -453,6 +478,7 @@ Year-end email (January):
 #### Legal Framework
 
 Copyright compensation payments ("käyttökorvaus") under Finnish tax law:
+
 - The parish **must withhold tax** (ennakonpidätys) from each payment
 - The photographer must provide a **tax card for copyright compensation** or accept the default 60% withholding rate
 - Payments must be **reported to the Incomes Register** (tulorekisteri)
@@ -463,12 +489,14 @@ Copyright compensation payments ("käyttökorvaus") under Finnish tax law:
 #### Photographer Registration (when first setting a price)
 
 Collect:
+
 - Full legal name
 - Personal ID (henkilötunnus) — stored encrypted
 - IBAN
 - Tax card information (or explicit acceptance of 60% default rate)
 
 Explain clearly in plain Finnish:
+
 - The parish is legally required to withhold tax and report to the Incomes Register
 - Copyright compensation does not accrue pension or social security benefits
 - No VAT is charged on copyright compensation
@@ -476,6 +504,7 @@ Explain clearly in plain Finnish:
 #### Suggested Pricing
 
 Help photographers who don't know what to charge:
+
 - Social-only use: €5–15 suggested
 - Web use: €10–25 suggested
 - Print use: €15–50 suggested
@@ -511,12 +540,14 @@ Help photographers who don't know what to charge:
 ### 6.9 Canva Plugin
 
 **Content connector** using Canva Apps SDK:
+
 - OAuth authentication against the backend
 - Image browser in Canva sidebar with filters
 - Channel auto-set to "social media" in Canva context (adjustable)
 - Selecting an image inserts it into the design and logs usage on the backend
 
 **Church Year Template Library:**
+
 - Templates organized by:
   - Liturgical season (Advent, Christmas, Epiphany, Lent, Easter, Pentecost, Trinity, general)
   - Event type (service, concert, camp, meeting, funeral, wedding, baptism, confirmation)
@@ -526,6 +557,7 @@ Help photographers who don't know what to charge:
 - Template suggestions driven by current date in the church year calendar
 
 **Workflow:**
+
 1. Social media engineer opens Canva
 2. Sees suggested templates for this week's liturgical season
 3. Picks a template
@@ -535,6 +567,7 @@ Help photographers who don't know what to charge:
 7. Exports → done. Five minutes from start to published post.
 
 **Template management:**
+
 - Designers or admins create and maintain templates
 - Tag by season, event type, platform
 - Push new templates to the team with notifications
@@ -560,230 +593,246 @@ Help photographers who don't know what to charge:
 ## 7. Data Model
 
 ### Organization
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| name | string | e.g., "Helsingin seurakunta" |
-| slug | string | Unique, for URLs: valopankki.fi/helsingin-seurakunta |
-| type | enum | parish, diocese, custom |
-| logo_s3_key | string (nullable) | |
-| settings | jsonb | Consent text customization, payment config, etc. |
-| created_at | timestamp | |
+
+| Field       | Type              | Notes                                                |
+| ----------- | ----------------- | ---------------------------------------------------- |
+| id          | UUID              | Primary key                                          |
+| name        | string            | e.g., "Helsingin seurakunta"                         |
+| slug        | string            | Unique, for URLs: valopankki.fi/helsingin-seurakunta |
+| type        | enum              | parish, diocese, custom                              |
+| logo_s3_key | string (nullable) |                                                      |
+| settings    | jsonb             | Consent text customization, payment config, etc.     |
+| created_at  | timestamp         |                                                      |
 
 ### OrganizationMember
-| Field | Type | Notes |
-|-------|------|-------|
-| org_id | UUID | FK → Organization |
-| user_id | UUID | FK → User |
-| role | enum | volunteer, photographer, curator, consumer, admin |
-| joined_at | timestamp | |
+
+| Field     | Type      | Notes                                             |
+| --------- | --------- | ------------------------------------------------- |
+| org_id    | UUID      | FK → Organization                                 |
+| user_id   | UUID      | FK → User                                         |
+| role      | enum      | volunteer, photographer, curator, consumer, admin |
+| joined_at | timestamp |                                                   |
 
 > A user can belong to multiple organizations with different roles in each. This replaces a single `role` field on the User table.
 
 ### User
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| name | string | Display name |
-| email | string | Unique, globally |
-| credit_name | string | Optional, for photo credits |
-| personal_id | string (encrypted) | Henkilötunnus, for tax reporting |
-| bank_iban | string (encrypted) | For payments |
-| tax_card_rate | decimal | Withholding %, null = 60% default |
-| auth_method | enum | magic_link, microsoft_sso, google |
-| notification_prefs | jsonb | Email notification settings |
-| is_super_admin | boolean | Platform-level admin (can create orgs) |
-| created_at | timestamp | |
+
+| Field              | Type               | Notes                                  |
+| ------------------ | ------------------ | -------------------------------------- |
+| id                 | UUID               | Primary key                            |
+| name               | string             | Display name                           |
+| email              | string             | Unique, globally                       |
+| credit_name        | string             | Optional, for photo credits            |
+| personal_id        | string (encrypted) | Henkilötunnus, for tax reporting       |
+| bank_iban          | string (encrypted) | For payments                           |
+| tax_card_rate      | decimal            | Withholding %, null = 60% default      |
+| auth_method        | enum               | magic_link, microsoft_sso, google      |
+| notification_prefs | jsonb              | Email notification settings            |
+| is_super_admin     | boolean            | Platform-level admin (can create orgs) |
+| created_at         | timestamp          |                                        |
 
 > Financial fields (personal_id, bank_iban, tax_card_rate) are global to the user, not per-org. A photographer has one bank account regardless of which parishes they contribute to.
 
 ### Event
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| name | string | |
-| date | date | |
-| location | string | |
-| description | text | |
-| upload_link_token | string | Unique, for upload URL |
-| qr_code_s3_key | string | S3 reference to generated QR |
-| created_by | UUID | FK → User |
-| created_at | timestamp | |
+
+| Field             | Type      | Notes                        |
+| ----------------- | --------- | ---------------------------- |
+| id                | UUID      | Primary key                  |
+| org_id            | UUID      | FK → Organization            |
+| name              | string    |                              |
+| date              | date      |                              |
+| location          | string    |                              |
+| description       | text      |                              |
+| upload_link_token | string    | Unique, for upload URL       |
+| qr_code_s3_key    | string    | S3 reference to generated QR |
+| created_by        | UUID      | FK → User                    |
+| created_at        | timestamp |                              |
 
 ### Asset
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| uploader_id | UUID | FK → User |
-| brand_kit_id | UUID (nullable) | FK → BrandKit |
-| event_id | UUID (nullable) | FK → Event (Phase 2) |
-| brief_id | UUID (nullable) | FK → Brief (Phase 3) |
-| s3_original_key | string | Original uploaded master |
-| file_name | string | Original filename |
-| format | enum | svg, png, jpeg, webp |
-| kind | enum | logo, symbol, graphic, photo, badge, palette |
-| mime_type | string | e.g. image/svg+xml, image/png |
-| status | enum | draft, published, archived, withdrawn |
-| title | string | Asset display name |
-| description | text (nullable) | |
-| tags | text[] | Search and categorization tags |
-| width | integer (nullable) | Pixels (null for unbounded vector SVG) |
-| height | integer (nullable) | Pixels |
-| aspect_ratio | decimal (nullable) | Width / height ratio |
-| file_size_bytes | bigint | |
-| dominant_colors | text[] | Extracted hex codes |
-| is_brand_asset | boolean | If true, pinned to brand kit view |
-| has_identifiable_people | boolean | Phase 2 GDPR flag |
-| created_at | timestamp | |
-| updated_at | timestamp | |
+
+| Field                   | Type               | Notes                                        |
+| ----------------------- | ------------------ | -------------------------------------------- |
+| id                      | UUID               | Primary key                                  |
+| org_id                  | UUID               | FK → Organization                            |
+| uploader_id             | UUID               | FK → User                                    |
+| brand_kit_id            | UUID (nullable)    | FK → BrandKit                                |
+| event_id                | UUID (nullable)    | FK → Event (Phase 2)                         |
+| brief_id                | UUID (nullable)    | FK → Brief (Phase 3)                         |
+| s3_original_key         | string             | Original uploaded master                     |
+| file_name               | string             | Original filename                            |
+| format                  | enum               | svg, png, jpeg, webp                         |
+| kind                    | enum               | logo, symbol, graphic, photo, badge, palette |
+| mime_type               | string             | e.g. image/svg+xml, image/png                |
+| status                  | enum               | draft, published, archived, withdrawn        |
+| title                   | string             | Asset display name                           |
+| description             | text (nullable)    |                                              |
+| tags                    | text[]             | Search and categorization tags               |
+| width                   | integer (nullable) | Pixels (null for unbounded vector SVG)       |
+| height                  | integer (nullable) | Pixels                                       |
+| aspect_ratio            | decimal (nullable) | Width / height ratio                         |
+| file_size_bytes         | bigint             |                                              |
+| dominant_colors         | text[]             | Extracted hex codes                          |
+| is_brand_asset          | boolean            | If true, pinned to brand kit view            |
+| has_identifiable_people | boolean            | Phase 2 GDPR flag                            |
+| created_at              | timestamp          |                                              |
+| updated_at              | timestamp          |                                              |
 
 ### AssetVariant
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| asset_id | UUID | FK → Asset |
-| variant_type | enum | thumb_320, preview_1080p, landscape_16_9, portrait_9_16, square_1_1 |
-| s3_key | string | Storage key for the rendered variant |
-| format | string | webp, png, jpeg |
-| width | integer | Resolution width |
-| height | integer | Resolution height |
-| file_size_bytes | bigint | |
-| created_at | timestamp | |
+
+| Field           | Type      | Notes                                                               |
+| --------------- | --------- | ------------------------------------------------------------------- |
+| id              | UUID      | Primary key                                                         |
+| asset_id        | UUID      | FK → Asset                                                          |
+| variant_type    | enum      | thumb_320, preview_1080p, landscape_16_9, portrait_9_16, square_1_1 |
+| s3_key          | string    | Storage key for the rendered variant                                |
+| format          | string    | webp, png, jpeg                                                     |
+| width           | integer   | Resolution width                                                    |
+| height          | integer   | Resolution height                                                   |
+| file_size_bytes | bigint    |                                                                     |
+| created_at      | timestamp |                                                                     |
 
 ### BrandKit
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| name | string | e.g. "Riihimäen seurakunta pääbrändi" |
-| primary_colors | text[] | Hex color codes (e.g. primary, secondary, accent) |
-| fonts | jsonb | Recommended font families and usages |
-| guidelines | text (nullable) | Usage instructions for logos and graphics |
-| active | boolean | |
-| created_at | timestamp | |
+
+| Field          | Type            | Notes                                             |
+| -------------- | --------------- | ------------------------------------------------- |
+| id             | UUID            | Primary key                                       |
+| org_id         | UUID            | FK → Organization                                 |
+| name           | string          | e.g. "Riihimäen seurakunta pääbrändi"             |
+| primary_colors | text[]          | Hex color codes (e.g. primary, secondary, accent) |
+| fonts          | jsonb           | Recommended font families and usages              |
+| guidelines     | text (nullable) | Usage instructions for logos and graphics         |
+| active         | boolean         |                                                   |
+| created_at     | timestamp       |                                                   |
 
 ### AssetUsageLog
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| asset_id | UUID | FK → Asset |
-| user_id | UUID (nullable) | FK → User (or Canva client identifier) |
-| channel | enum | canva, web_download, cms, print |
-| canva_design_id | string (nullable) | Unique ID of the Canva design if used in Canva |
-| canva_design_title | string (nullable) | Title of the Canva presentation/social post |
-| client_ip | string (nullable) | |
-| user_agent | string (nullable) | |
-| notified | boolean | False until notification hook processes entry |
-| notified_at | timestamp (nullable) | When creator/curator was alerted |
-| timestamp | timestamp | Default `now()` |
+
+| Field              | Type                 | Notes                                          |
+| ------------------ | -------------------- | ---------------------------------------------- |
+| id                 | UUID                 | Primary key                                    |
+| org_id             | UUID                 | FK → Organization                              |
+| asset_id           | UUID                 | FK → Asset                                     |
+| user_id            | UUID (nullable)      | FK → User (or Canva client identifier)         |
+| channel            | enum                 | canva, web_download, cms, print                |
+| canva_design_id    | string (nullable)    | Unique ID of the Canva design if used in Canva |
+| canva_design_title | string (nullable)    | Title of the Canva presentation/social post    |
+| client_ip          | string (nullable)    |                                                |
+| user_agent         | string (nullable)    |                                                |
+| notified           | boolean              | False until notification hook processes entry  |
+| notified_at        | timestamp (nullable) | When creator/curator was alerted               |
+| timestamp          | timestamp            | Default `now()`                                |
 
 ### ConsentRecord
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| image_id | UUID | FK → Image |
-| subject_name | string | |
-| subject_email | string (nullable) | |
-| method | enum | voice, email |
-| status | enum | pending, granted, withdrawn, expired |
-| s3_voice_key | string (nullable) | WAV recording reference |
-| consent_text_version | integer | Which version was used |
-| granted_at | timestamp (nullable) | |
-| expires_at | timestamp | |
-| withdrawn_at | timestamp (nullable) | |
-| withdrawal_token | string | Unique, for withdrawal URL |
-| ip_address | string (nullable) | For email consent |
-| created_at | timestamp | |
+
+| Field                | Type                 | Notes                                |
+| -------------------- | -------------------- | ------------------------------------ |
+| id                   | UUID                 | Primary key                          |
+| image_id             | UUID                 | FK → Image                           |
+| subject_name         | string               |                                      |
+| subject_email        | string (nullable)    |                                      |
+| method               | enum                 | voice, email                         |
+| status               | enum                 | pending, granted, withdrawn, expired |
+| s3_voice_key         | string (nullable)    | WAV recording reference              |
+| consent_text_version | integer              | Which version was used               |
+| granted_at           | timestamp (nullable) |                                      |
+| expires_at           | timestamp            |                                      |
+| withdrawn_at         | timestamp (nullable) |                                      |
+| withdrawal_token     | string               | Unique, for withdrawal URL           |
+| ip_address           | string (nullable)    | For email consent                    |
+| created_at           | timestamp            |                                      |
 
 ### Brief
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| title | string | |
-| description | text | |
-| suggested_price_min | decimal (nullable) | |
-| suggested_price_max | decimal (nullable) | |
-| style_notes | text (nullable) | |
-| status | enum | active, closed |
-| created_by | UUID | FK → User |
-| created_at | timestamp | |
+
+| Field               | Type               | Notes             |
+| ------------------- | ------------------ | ----------------- |
+| id                  | UUID               | Primary key       |
+| org_id              | UUID               | FK → Organization |
+| title               | string             |                   |
+| description         | text               |                   |
+| suggested_price_min | decimal (nullable) |                   |
+| suggested_price_max | decimal (nullable) |                   |
+| style_notes         | text (nullable)    |                   |
+| status              | enum               | active, closed    |
+| created_by          | UUID               | FK → User         |
+| created_at          | timestamp          |                   |
 
 ### Collection
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| owner_id | UUID | FK → User |
-| name | string | |
+
+| Field       | Type              | Notes                |
+| ----------- | ----------------- | -------------------- |
+| id          | UUID              | Primary key          |
+| org_id      | UUID              | FK → Organization    |
+| owner_id    | UUID              | FK → User            |
+| name        | string            |                      |
 | share_token | string (nullable) | For sharing via link |
-| type | enum | personal, curated |
-| season | string (nullable) | Church year season |
-| created_at | timestamp | |
+| type        | enum              | personal, curated    |
+| season      | string (nullable) | Church year season   |
+| created_at  | timestamp         |                      |
 
 ### CollectionAsset
-| Field | Type | Notes |
-|-------|------|-------|
-| collection_id | UUID | FK → Collection |
-| asset_id | UUID | FK → Asset |
-| added_at | timestamp | |
+
+| Field         | Type      | Notes           |
+| ------------- | --------- | --------------- |
+| collection_id | UUID      | FK → Collection |
+| asset_id      | UUID      | FK → Asset      |
+| added_at      | timestamp |                 |
 
 ### Payment
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| uploader_id | UUID | FK → User |
-| gross_amount | decimal | Before tax |
-| tax_withheld | decimal | |
-| net_amount | decimal | After tax |
-| status | enum | pending, processed, paid |
-| period | string | e.g., "2026-Q1" |
-| processed_at | timestamp (nullable) | |
-| paid_at | timestamp (nullable) | |
-| reference | string (nullable) | Bank transfer reference |
-| incomes_register_reported | boolean | |
+
+| Field                     | Type                 | Notes                    |
+| ------------------------- | -------------------- | ------------------------ |
+| id                        | UUID                 | Primary key              |
+| org_id                    | UUID                 | FK → Organization        |
+| uploader_id               | UUID                 | FK → User                |
+| gross_amount              | decimal              | Before tax               |
+| tax_withheld              | decimal              |                          |
+| net_amount                | decimal              | After tax                |
+| status                    | enum                 | pending, processed, paid |
+| period                    | string               | e.g., "2026-Q1"          |
+| processed_at              | timestamp (nullable) |                          |
+| paid_at                   | timestamp (nullable) |                          |
+| reference                 | string (nullable)    | Bank transfer reference  |
+| incomes_register_reported | boolean              |                          |
 
 ### Template
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| name | string | |
-| canva_template_id | string | |
-| season | string (nullable) | Church year season |
-| event_type | string (nullable) | |
-| platform | string | instagram_post, instagram_story, etc. |
-| thumbnail_s3_key | string (nullable) | |
-| created_by | UUID | FK → User |
-| active | boolean | |
-| created_at | timestamp | |
+
+| Field             | Type              | Notes                                 |
+| ----------------- | ----------------- | ------------------------------------- |
+| id                | UUID              | Primary key                           |
+| org_id            | UUID              | FK → Organization                     |
+| name              | string            |                                       |
+| canva_template_id | string            |                                       |
+| season            | string (nullable) | Church year season                    |
+| event_type        | string (nullable) |                                       |
+| platform          | string            | instagram_post, instagram_story, etc. |
+| thumbnail_s3_key  | string (nullable) |                                       |
+| created_by        | UUID              | FK → User                             |
+| active            | boolean           |                                       |
+| created_at        | timestamp         |                                       |
 
 ### Notification
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| user_id | UUID | FK → User |
-| type | enum | usage, consent_reminder, payment, new_photos, brief |
-| reference_id | UUID (nullable) | Polymorphic reference |
-| message | text | |
-| read | boolean | |
-| created_at | timestamp | |
+
+| Field        | Type            | Notes                                               |
+| ------------ | --------------- | --------------------------------------------------- |
+| id           | UUID            | Primary key                                         |
+| org_id       | UUID            | FK → Organization                                   |
+| user_id      | UUID            | FK → User                                           |
+| type         | enum            | usage, consent_reminder, payment, new_photos, brief |
+| reference_id | UUID (nullable) | Polymorphic reference                               |
+| message      | text            |                                                     |
+| read         | boolean         |                                                     |
+| created_at   | timestamp       |                                                     |
 
 ### ConsentTextVersion
-| Field | Type | Notes |
-|-------|------|-------|
-| id | integer | Auto-increment |
-| org_id | UUID | FK → Organization (each org can customize their consent text) |
-| text_fi | text | Finnish consent text |
-| text_en | text (nullable) | English version |
-| active | boolean | Currently used version |
-| created_at | timestamp | |
-| created_by | UUID | FK → User |
+
+| Field      | Type            | Notes                                                         |
+| ---------- | --------------- | ------------------------------------------------------------- |
+| id         | integer         | Auto-increment                                                |
+| org_id     | UUID            | FK → Organization (each org can customize their consent text) |
+| text_fi    | text            | Finnish consent text                                          |
+| text_en    | text (nullable) | English version                                               |
+| active     | boolean         | Currently used version                                        |
+| created_at | timestamp       |                                                               |
+| created_by | UUID            | FK → User                                                     |
 
 ---
 

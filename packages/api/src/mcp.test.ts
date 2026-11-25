@@ -245,7 +245,9 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
       expect(res.statusCode).toBe(200);
       const msg = parseMcpResponse(res.body);
       expect(msg.result.isError).toBe(true);
-      expect(msg.result.content[0].text).toContain('browsing only and may only download smaller preview variants (thumb_320)');
+      expect(msg.result.content[0].text).toContain(
+        'browsing only and may only download smaller preview variants (thumb_320)',
+      );
     });
 
     it('allows viewer to download smaller thumb_320 preview and logs to AssetUsageLog', async () => {
@@ -590,7 +592,7 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
       });
 
       expect(logs.length).toBe(1);
-      expect(logs[0].canvaDesignTitle).toContain('E2E User Download');
+      expect(logs[0]?.canvaDesignTitle).toContain('E2E User Download');
     });
   });
 });

@@ -3,6 +3,10 @@ import cors from '@fastify/cors';
 import multipart from '@fastify/multipart';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
+import fastifyStatic from '@fastify/static';
+import { existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { canvaRoutes } from './routes/canva.js';
 import { assetRoutes } from './routes/assets.js';
@@ -81,6 +85,32 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // 6. Model Context Protocol (MCP) Streamable HTTP Server
   await mountMcpHttp(app);
+
+  // 7. Static Web Frontend (Vite Single Page Application)
+  const currentDir = dirname(fileURLToPath(import.meta.url));
+  const webDistPath = process.env.WEB_DIST_PATH || resolve(currentDir, '../../web/dist');
+
+  if (existsSync(webDistPath)) {
+    await app.register(fastifyStatic, {
+      root: webDistPath,
+      prefix: '/',
+      wildcard: false,
+    });
+
+    app.setNotFoundHandler((request, reply) => {
+      if (
+        request.url.startsWith('/api') ||
+        request.url.startsWith('/mcp') ||
+        request.url.startsWith('/docs') ||
+        request.url.startsWith('/oauth') ||
+        request.url.startsWith('/health') ||
+        request.url.startsWith('/.well-known')
+      ) {
+        return reply.code(404).send({ error: 'Not Found' });
+      }
+      return reply.sendFile('index.html');
+    });
+  }
 
   return app;
 }

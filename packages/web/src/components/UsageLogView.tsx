@@ -1,6 +1,6 @@
 import React from 'react';
 import type { UsageLog } from '../types.js';
-import { History, Sparkles, ExternalLink, Globe, Printer, CheckCircle, Clock } from 'lucide-react';
+import { Sparkles, Globe, Printer, CheckCircle, Clock } from 'lucide-react';
 
 interface UsageLogViewProps {
   logs: UsageLog[];
@@ -27,7 +27,8 @@ export const UsageLogView: React.FC<UsageLogViewProps> = ({ logs }) => {
       <div className="section-header">
         <h2>Käyttö- ja auditointiloki</h2>
         <p>
-          Seurakunnan media-asettien käyttöhistoria Canvassa, verkkosivustolla ja painotuotteissa ({logs.length} tapahtumaa).
+          Seurakunnan media-asettien käyttöhistoria Canvassa, verkkosivustolla ja painotuotteissa (
+          {logs.length} tapahtumaa).
         </p>
       </div>
 
@@ -61,11 +62,20 @@ export const UsageLogView: React.FC<UsageLogViewProps> = ({ logs }) => {
                 <tr key={log.id}>
                   {/* Asset info */}
                   <td>
-                    <div style={{ fontWeight: 600, color: 'var(--color-navy)', marginBottom: '0.15rem' }}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        color: 'var(--color-navy)',
+                        marginBottom: '0.15rem',
+                      }}
+                    >
                       {log.assetTitle || log.assetId}
                     </div>
                     {log.assetFormat && (
-                      <span className="tag-pill" style={{ textTransform: 'uppercase', fontSize: '0.65rem' }}>
+                      <span
+                        className="tag-pill"
+                        style={{ textTransform: 'uppercase', fontSize: '0.65rem' }}
+                      >
                         {log.assetFormat}
                       </span>
                     )}
@@ -97,9 +107,13 @@ export const UsageLogView: React.FC<UsageLogViewProps> = ({ logs }) => {
 
                   {/* User */}
                   <td>
-                    <div style={{ fontWeight: 500, color: 'var(--color-text-primary)' }}>{log.userName}</div>
+                    <div style={{ fontWeight: 500, color: 'var(--color-text-primary)' }}>
+                      {log.userName}
+                    </div>
                     {log.userEmail && (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{log.userEmail}</div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                        {log.userEmail}
+                      </div>
                     )}
                   </td>
 

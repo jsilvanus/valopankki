@@ -57,7 +57,7 @@ export async function putObject(
   body: Buffer | Uint8Array | string,
   contentType: string,
   bucket = getStorageConfig().bucket,
-  client = s3
+  client = s3,
 ): Promise<void> {
   await client.send(
     new PutObjectCommand({
@@ -65,20 +65,20 @@ export async function putObject(
       Key: key,
       Body: typeof body === 'string' ? Buffer.from(body) : body,
       ContentType: contentType,
-    })
+    }),
   );
 }
 
 export async function getObjectBuffer(
   key: string,
   bucket = getStorageConfig().bucket,
-  client = s3
+  client = s3,
 ): Promise<{ buffer: Buffer; contentType?: string | undefined }> {
   const response = await client.send(
     new GetObjectCommand({
       Bucket: bucket,
       Key: key,
-    })
+    }),
   );
 
   const bytes = await response.Body?.transformToByteArray();
@@ -91,13 +91,13 @@ export async function getObjectBuffer(
 export async function deleteObject(
   key: string,
   bucket = getStorageConfig().bucket,
-  client = s3
+  client = s3,
 ): Promise<void> {
   await client.send(
     new DeleteObjectCommand({
       Bucket: bucket,
       Key: key,
-    })
+    }),
   );
 }
 
@@ -105,7 +105,7 @@ export async function getPresignedDownloadUrl(
   key: string,
   expiresInSeconds = 900,
   bucket = getStorageConfig().bucket,
-  client = s3
+  client = s3,
 ): Promise<string> {
   const command = new GetObjectCommand({
     Bucket: bucket,
@@ -116,7 +116,7 @@ export async function getPresignedDownloadUrl(
 
 export function detectAssetFormat(
   fileName: string,
-  mimeType?: string
+  mimeType?: string,
 ): { format: 'svg' | 'png' | 'jpeg' | 'webp'; mimeType: string } {
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
 
@@ -150,7 +150,7 @@ export function buildVariantKey(
   orgId: string,
   assetId: string,
   variantType: string,
-  ext: string
+  ext: string,
 ): string {
   return `${orgId}/assets/${assetId}/variants/${variantType}.${ext}`;
 }

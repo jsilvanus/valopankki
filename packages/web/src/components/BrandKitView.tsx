@@ -44,8 +44,8 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
       <div className="section-header">
         <h2>Seurakunnan virallinen brändikitti</h2>
         <p>
-          Keskitetty visuaalinen ohjeisto, viralliset värit, typografia ja ladattavat logot seurakunnan työntekijöille,
-          viestinnälle ja yhteistyökumppaneille.
+          Keskitetty visuaalinen ohjeisto, viralliset värit, typografia ja ladattavat logot
+          seurakunnan työntekijöille, viestinnälle ja yhteistyökumppaneille.
         </p>
       </div>
 
@@ -56,13 +56,12 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
           Viralliset brändivärit
         </h3>
         <p className="section-description">
-          Klikkaa mitä tahansa värikorttia kopioidaksesi HEX-värikoodin leikepöydälle Canvaa, julkaisuja tai verkkoa
-          varten.
+          Klikkaa mitä tahansa värikorttia kopioidaksesi HEX-värikoodin leikepöydälle Canvaa,
+          julkaisuja tai verkkoa varten.
         </p>
 
         <div className="color-swatch-grid">
           {brandKit.primaryColors.map((hex) => {
-            const isLight = hex === '#F8F9FA' || hex === '#EAE6DF';
             const isCopied = copiedHex === hex;
             const name = COLOR_NAMES[hex.toUpperCase()] || 'Brändisävy';
 
@@ -103,8 +102,8 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
           Typografia &amp; Kirjasinperheet
         </h3>
         <p className="section-description">
-          Viestinnän yhtenäisen ilmeen takaamiseksi otsikoissa käytetään arvokasta Lora-serif-kirjasinta ja leipätekstissä
-          helppolukuista Inter-sans-serif-kirjasinta.
+          Viestinnän yhtenäisen ilmeen takaamiseksi otsikoissa käytetään arvokasta
+          Lora-serif-kirjasinta ja leipätekstissä helppolukuista Inter-sans-serif-kirjasinta.
         </p>
 
         <div className="typography-grid">
@@ -117,8 +116,8 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
             <div className="type-preview-h">Valon ja toivon yhteisö</div>
             <div className="type-preview-sub">Jumalanpalvelukset ja juhlahetket arjessa</div>
             <p className="type-preview-body" style={{ fontFamily: 'var(--font-serif)' }}>
-              Lora tuo seurakunnan viesteihin lämpöä, arvokkuutta ja vuosisataista perintöä. Soveltuu kirkkolehtiin,
-              otsikoihin ja julisteisiin.
+              Lora tuo seurakunnan viesteihin lämpöä, arvokkuutta ja vuosisataista perintöä.
+              Soveltuu kirkkolehtiin, otsikoihin ja julisteisiin.
             </p>
           </div>
 
@@ -128,12 +127,15 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
               <span className="type-role">Leipäteksti &amp; Digikanavat</span>
               <span className="type-family-badge">Inter (Sans-serif)</span>
             </div>
-            <div className="type-preview-h" style={{ fontFamily: 'var(--font-sans)', fontSize: '1.45rem' }}>
+            <div
+              className="type-preview-h"
+              style={{ fontFamily: 'var(--font-sans)', fontSize: '1.45rem' }}
+            >
               Selkeä, moderni ja saavutettava
             </div>
             <p className="type-preview-body">
-              Inter varmistaa korkean luettavuuden niin mobiililaitteilla, Canva-somepohjissa kuin tulosteiden pienissä
-              teksteissä.
+              Inter varmistaa korkean luettavuuden niin mobiililaitteilla, Canva-somepohjissa kuin
+              tulosteiden pienissä teksteissä.
             </p>
           </div>
         </div>
@@ -146,8 +148,9 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
           Viralliset logot ja symbolit ({brandAssets.length} kpl)
         </h3>
         <p className="section-description">
-          Riihimäen seurakunnan hyväksytyt päälogot, kirkkovuoden symbolit ja liturgiset tunnukset. Klikkaa auki
-          nähdäksesi kaikki mittasuhteet ja Canva-linkit tai lataa master-tiedosto suoraan.
+          Riihimäen seurakunnan hyväksytyt päälogot, kirkkovuoden symbolit ja liturgiset tunnukset.
+          Klikkaa auki nähdäksesi kaikki mittasuhteet ja Canva-linkit tai lataa master-tiedosto
+          suoraan.
         </p>
 
         <div className="brand-assets-grid">
@@ -160,7 +163,10 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
                 <h4 className="brand-card-title">{asset.title}</h4>
                 <p className="brand-card-desc">{asset.description}</p>
                 <div className="brand-card-footer">
-                  <span className="tag-pill" style={{ textTransform: 'uppercase', fontWeight: 600 }}>
+                  <span
+                    className="tag-pill"
+                    style={{ textTransform: 'uppercase', fontWeight: 600 }}
+                  >
                     {asset.format} • {asset.aspectRatio || '1:1'}
                   </span>
                   <button

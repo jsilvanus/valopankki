@@ -1,5 +1,5 @@
 import React from 'react';
-import { UploadCloud, BookOpen, Sparkles, Image, ShieldCheck } from 'lucide-react';
+import { UploadCloud, BookOpen, Sparkles, ShieldCheck } from 'lucide-react';
 
 interface HeaderProps {
   onOpenUpload: () => void;
@@ -19,7 +19,8 @@ export const Header: React.FC<HeaderProps> = ({ onOpenUpload }) => {
               <span>Riihimäen seurakunta</span>
               <span>•</span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
-                <ShieldCheck size={14} style={{ color: 'var(--color-gold)' }} /> Virallinen mediakirjasto &amp; Canva API
+                <ShieldCheck size={14} style={{ color: 'var(--color-gold)' }} /> Virallinen
+                mediakirjasto &amp; Canva API
               </span>
             </div>
           </div>

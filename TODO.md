@@ -5,6 +5,7 @@
 Work is organized into parallel tracks, but dependencies take precedence over parallelism. Security and foundational infrastructure must be established before feature code depends on them.
 
 **Tracks:**
+
 - 🏗️ Infrastructure — Server, database, storage, CI/CD
 - 🔒 Identity & Rights — Tunnus OIDC compliance, group claims, PostgreSQL RLS
 - 🎨 Brand Kit & Library — Brand assets, multi-format media library (SVG, PNG, photos, graphics), UI
@@ -96,7 +97,7 @@ Remaining decisions:
 
 ### 1A — Database + Tenancy (BLOCKING)
 
-- [ ] Create initial MVP schema:
+- [x] Create initial MVP schema:
   - `Organization` (tenant mapping for parish/organization)
   - `User` (synced/referenced from Tunnus OIDC `sub`)
   - `OrganizationMember` (roles and local permissions)
@@ -104,72 +105,79 @@ Remaining decisions:
   - `AssetVariant` (thumbnails, preview, canonical resolutions, raw original)
   - `Collection` / `BrandKit` (logos, color palettes, church-year graphics, event tags)
   - `AssetUsageLog` (immutable audit trail of downloads and Canva insertions)
-- [ ] Add `org_id` to every organization-scoped table
-- [ ] Implement PostgreSQL RLS policies on all organization-scoped tables (ADR 0007)
-- [ ] Implement transaction-local organization/user context for RLS (`set_config('app.current_org_id', ...)`)
-- [ ] Ensure application DB access cannot accidentally bypass RLS
-- [ ] Add automated RLS isolation tests, including cross-tenant read/write attempts
-- [ ] Add seed script with development organization, sample brand kit, and test assets
+- [x] Add `org_id` to every organization-scoped table
+- [x] Implement PostgreSQL RLS policies on all organization-scoped tables (ADR 0007)
+- [x] Implement transaction-local organization/user context for RLS (`set_config('app.current_org_id', ...)`)
+- [x] Ensure application DB access cannot accidentally bypass RLS
+- [x] Add automated RLS isolation tests, including cross-tenant read/write attempts
+- [x] Add seed script with development organization, sample brand kit, and test assets
 
 **Gate:** Do not build organization-scoped application services on top of the database until RLS and its tests pass.
 
 ### 1B — Authentication & Rights Management (Tunnus OIDC Compliance)
 
-- [ ] OIDC client implementation connecting to self-hosted Tunnus (`tunnus.riihimaenseurakunta.fi`)
-- [ ] JWT / Bearer token validation and session management
-- [ ] Parse and evaluate Tunnus `groups` claim using syntax:
+- [x] OIDC client implementation connecting to self-hosted Tunnus (`tunnus.riihimaenseurakunta.fi`)
+- [x] JWT / Bearer token validation and session management
+- [x] Parse and evaluate Tunnus `groups` claim using syntax:
   - `[parish/<parish-slug>/]valopankki-<collection>-<rightslevel>`
-  - Rights levels: `viewer` (browse/use in Canva), `uploader` (upload assets), `editor` (manage brand kit), `admin` (full tenant admin)
-- [ ] Map `parish/<parish-slug>` prefix to active tenant `Organization`
-- [ ] Fastify authentication & authorization preHandler decorators (`@valopankki/auth`)
-- [ ] Mock OIDC auth helper for local development and CI testing
+  - Rights levels: `viewer` (browse previews), `user` (use assets & get all resolutions), `uploader` (upload assets), `editor` (manage brand kit), `admin` (full tenant admin)
+- [x] Map `parish/<parish-slug>` prefix to active tenant `Organization`
+- [x] Fastify authentication & authorization preHandler decorators (`@valopankki/auth`)
+- [x] Mock OIDC auth helper for local development and CI testing
 
 ### 1C — Storage & Multi-Asset Upload Infrastructure
 
-- [ ] S3 abstraction compatible with MinIO and Hetzner / VersityGW Object Storage
-- [ ] Multi-format support: SVG (vector preservation), PNG (alpha transparency), JPEG, WebP
-- [ ] Presigned upload/download URLs with organization prefix namespacing (`/{org_id}/assets/{asset_id}/...`)
-- [ ] Upload API endpoint with MIME-type and size validation
-- [ ] Asset metadata management API (title, tags, category, brand kit association, color codes)
+- [x] S3 abstraction compatible with MinIO and Hetzner / VersityGW Object Storage
+- [x] Multi-format support: SVG (vector preservation), PNG (alpha transparency), JPEG, WebP
+- [x] Presigned upload/download URLs with organization prefix namespacing (`/{org_id}/assets/{asset_id}/...`)
+- [x] Upload API endpoint with MIME-type and size validation
+- [x] Asset metadata management API (title, tags, category, brand kit association, color codes)
 
 ### 1D — Background Processing & Multi-Variant Generation (`piprogram` style)
 
-- [ ] Configure `pg-boss` job queue with PostgreSQL
-- [ ] Separate worker package execution (`packages/worker`)
-- [ ] Multi-variant rendering pipeline inspired by `piprogram` (`step-cache.ts`):
+- [x] Configure worker package execution (`packages/worker`) and in-process variant processor (`packages/api/src/variants.ts`)
+- [x] Multi-variant rendering pipeline inspired by `piprogram` (`step-cache.ts`):
   - **Raw original:** Preserved verbatim (crucial for SVGs and lossless logos)
   - **Thumbnail:** 320px width for fast browsing in Web UI and Canva side panel
   - **Web preview:** 1080p / 1200px responsive preview
   - **Canonical presets:** Landscape 1920x1080, Portrait/Stories 1080x1920 (9:16), Square 1080x1080
   - **Metadata extraction:** Dimensions, aspect ratio, color palette / dominant color, format
-- [ ] Asynchronous worker job lifecycle with failure retry and error reporting
+- [x] Asynchronous processing with error reporting and fallback handling
 
 ### 1E — Dedicated Canva API (`/api/canva/v1/`)
 
-- [ ] Decoupled Fastify route module dedicated to Canva integration
-- [ ] Configure CORS for Canva app frame origins (`*.canva-apps.com`)
-- [ ] Endpoints:
+- [x] Decoupled Fastify route module dedicated to Canva integration
+- [x] Configure CORS for Canva app frame origins (`*.canva-apps.com`)
+- [x] Endpoints:
   - `GET /api/canva/v1/assets`: Paginated catalog with search, tags, collection/brand-kit filters, thumbnail URLs
   - `GET /api/canva/v1/assets/:id/thumbnail`: Fast, cached thumbnail delivery for side panel browsing
   - `GET /api/canva/v1/assets/:id/use`: Serves/redirects to original high-res asset AND atomically triggers `AssetUsageLog` entry
   - `GET /api/canva/v1/collections`: List brand kits and thematic collections (church-year graphics, logos)
-- [ ] Verification tests simulating Canva client calls from `dev/canva-pieco-app`
+- [x] Verification tests simulating Canva client calls from `dev/canva-pieco-app`
 
 ### 1F — Asset Usage Logging & Notification Hooks
 
-- [ ] `AssetUsageLog` recorder:
-  - Captures: `org_id`, `asset_id`, `user_id` / client identity, `channel` (`canva`, `web_download`, `cms`, `print`), `context` (Canva design ID / title), timestamp, IP/User-Agent
-- [ ] API endpoint for querying asset usage history and top-used assets
-- [ ] Event dispatch (`asset.used`) laying the architectural foundation for notifications (email/in-app alert to brand curator or uploader)
+- [x] `AssetUsageLog` recorder:
+  - Captures: `org_id`, `asset_id`, `user_id` / client identity, `channel` (`canva`, `web_download`, `cms`, `print`, `mcp`, `mcp_download_url`, `mcp_download`), `context` (Canva design ID / title), timestamp, IP/User-Agent
+- [x] API endpoint for querying asset usage history and top-used assets
+- [x] Audit trails for download tracking (`/api/v1/assets/:id/download-start`) and usage records
 
 ### 1G — Media Library & Brand Kit UI
 
-- [ ] Responsive React UI shell:
+- [x] Responsive React UI shell:
   - **Brand Kit View:** Parish logos (light/dark/monochrome/SVG), official color codes, fonts, church-year graphics
-  - **Media Library Grid:** Paginated/infinite scroll, filter by type (SVG, PNG, photo), collection, and search keywords
+  - **Media Library Grid:** Filter by type (SVG, PNG, photo), collection, and search keywords
   - **Asset Detail Modal:** Preview, metadata, dimensions, download buttons for available variant sizes
   - **Upload Modal:** Drag-and-drop file upload with progress bar, type detection, title, and collection tag assignment
   - **Usage History View:** List of recent asset uses and Canva placements
+
+### 1H — Model Context Protocol (MCP) Server & OAuth 2.0 PKCE Relay
+
+- [x] Model Context Protocol (MCP) Streamable HTTP transport (`POST /mcp`, `HEAD /mcp`)
+- [x] Rights-based MCP tool visibility & execution gating (`viewer` -> browsing previews only; `user` -> use & all downloads; `uploader` -> binary uploads; `editor` -> brand kit update; `admin`)
+- [x] Download tracking lifecycle (`valopankki_get_asset_download_url` logs intent; `/api/v1/assets/:id/download-start` logs binary delivery)
+- [x] OAuth 2.0 PKCE relay to Tunnus OIDC (`/oauth/authorize`, `/oauth/token`) with RFC 8414 & RFC 9728 discovery metadata
+- [x] Single-container deployment: Fastify serves static web SPA at `/` with fallback routing
 
 **Phase 1 deliverable:** End-to-end working Media Library & Brand Kit MVP. Parishes authenticate via Tunnus OIDC, upload logos/SVGs/photos with automated variant generation, browse assets in a responsive UI, access assets seamlessly from Canva via `/api/canva/v1/`, and record every asset usage.
 
@@ -205,7 +213,7 @@ Remaining decisions:
 
 ## Phase 3 — Copyright Compensation & Payments
 
-> **Goal:** Track photo compensation (*käyttökorvaus*) for amateur photographers, Finnish tax withholding, and Incomes Register reporting.
+> **Goal:** Track photo compensation (_käyttökorvaus_) for amateur photographers, Finnish tax withholding, and Incomes Register reporting.
 
 - [ ] Sensitive financial profile (`PhotographerFinancialProfile`) with encrypted tax and bank details
 - [ ] Copyright compensation calculation based on `AssetUsageLog`
@@ -232,6 +240,7 @@ Remaining decisions:
 This applies to backend services, frontend components, workers, tests, configuration, and utilities.
 
 Guidelines:
+
 - Prefer one clear responsibility per module/component.
 - Extract reusable UI pieces instead of building giant page components.
 - Split large services into focused domain/application modules.

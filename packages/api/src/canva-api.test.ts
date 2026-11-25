@@ -10,7 +10,8 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
   let assetId: string;
 
   const authHeader = {
-    authorization: 'Bearer mock:sub-canva-1:designer@riihimaenseurakunta.fi:Canva Designer:parish/riihimaki/valopankki-all-admin',
+    authorization:
+      'Bearer mock:sub-canva-1:designer@riihimaenseurakunta.fi:Canva Designer:parish/riihimaki/valopankki-all-admin',
   };
 
   beforeAll(async () => {
@@ -27,7 +28,8 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
 
     // Create a sample brand asset in S3 & DB
     const key = `${orgId}/assets/sample-cross/original.svg`;
-    const svgData = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#F4B41A"/></svg>';
+    const svgData =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#F4B41A"/></svg>';
     await putObject(key, svgData, 'image/svg+xml');
 
     const asset = await withTenant(orgId, async (tx) => {
@@ -125,6 +127,8 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
 
     expect(usageList.statusCode).toBe(200);
     const usageData = usageList.json();
-    expect(usageData.logs.some((l: { canvaDesignId: string }) => l.canvaDesignId === 'DESIGN-TEST-123')).toBe(true);
+    expect(
+      usageData.logs.some((l: { canvaDesignId: string }) => l.canvaDesignId === 'DESIGN-TEST-123'),
+    ).toBe(true);
   });
 });

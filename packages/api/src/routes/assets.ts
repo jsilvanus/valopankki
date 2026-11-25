@@ -101,7 +101,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           },
         };
       });
-    }
+    },
   );
 
   // Upload endpoint (requires uploader rights)
@@ -110,7 +110,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     {
       preHandler: [requireAuth('all', 'uploader')],
       schema: {
-        description: 'Upload a new media asset (SVG, PNG, JPEG, WebP) with automated variant generation',
+        description:
+          'Upload a new media asset (SVG, PNG, JPEG, WebP) with automated variant generation',
         tags: ['Assets'],
       },
     },
@@ -131,7 +132,9 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
       const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
       const isBrandAsset = fields.isBrandAsset?.value === 'true';
-      const tags = fields.tags?.value ? fields.tags.value.split(',').map((t) => t.trim().toLowerCase()) : [];
+      const tags = fields.tags?.value
+        ? fields.tags.value.split(',').map((t) => t.trim().toLowerCase())
+        : [];
 
       return await withTenant(auth.orgId, async (tx) => {
         // 1. Create asset record
@@ -181,7 +184,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           variantResult,
         };
       });
-    }
+    },
   );
 
   // GET asset detail & download URLs
@@ -222,7 +225,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             width: v.width,
             height: v.height,
             url: await getPresignedDownloadUrl(v.s3Key, 1800),
-          }))
+          })),
         );
 
         return {
@@ -232,7 +235,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           variantUrls,
         };
       });
-    }
+    },
   );
 
   // GET tracked download start: records usage log and redirects (302) to S3 presigned URL
@@ -241,7 +244,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     {
       preHandler: [requireAuth('all', 'viewer')],
       schema: {
-        description: 'Tracked asset download: records download_started event to AssetUsageLog and redirects to presigned S3 URL',
+        description:
+          'Tracked asset download: records download_started event to AssetUsageLog and redirects to presigned S3 URL',
         tags: ['Assets'],
         params: {
           type: 'object',
@@ -327,7 +331,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           expiresInSeconds: 3600,
         };
       });
-    }
+    },
   );
 
   // DELETE asset
@@ -371,6 +375,6 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         return { ok: true, deletedId: id };
       });
-    }
+    },
   );
 };

@@ -1,6 +1,6 @@
 # Valopankki — Canva API Endpoint Contract (`/api/canva/v1`)
 
-This document defines the REST API contract between **Valopankki** and the **Canva companion application** (`dev/canva-pieco-app`). 
+This document defines the REST API contract between **Valopankki** and the **Canva companion application** (`dev/canva-pieco-app`).
 
 The Canva dev agent can use this contract directly to implement the client service (`valopankki-api.mjs`) and UI components in Canva.
 
@@ -25,10 +25,13 @@ Authorization: Bearer <tunnus_access_token>
 ```
 
 ### Access Control & Groups
+
 Valopankki extracts user identity and tenant context from the token's `groups` claim:
+
 ```text
 [parish/<parish-slug>/]valopankki-<collection>-<rightslevel>
 ```
+
 - Minimum required right for Canva operations: `valopankki-*-viewer` or `valopankki-brand-viewer`.
 - If the token contains multiple parish scopes, client requests can specify `X-Parish-Slug: riihimaki` (optional; defaults to the primary parish claim).
 
@@ -37,15 +40,18 @@ Valopankki extracts user identity and tenant context from the token's `groups` c
 ## 3. Endpoints
 
 ### 3.1 `GET /api/canva/v1/brand-kit`
+
 Retrieves the active brand kit for the tenant (parish colors, primary logos, fonts, and quick-access graphics).
 
 #### Request
+
 ```http
 GET /api/canva/v1/brand-kit HTTP/1.1
 Authorization: Bearer <token>
 ```
 
 #### Response (`200 OK`)
+
 ```json
 {
   "id": "b08a9c2e-f782-441d-91b7-a36c61fcf110",
@@ -84,20 +90,24 @@ Authorization: Bearer <token>
 ---
 
 ### 3.2 `GET /api/canva/v1/collections`
+
 Lists thematic collections and folders (e.g. "Kirkkovuoden symbolit", "Tapahtumat 2026", "Logot ja tunnukset").
 
 #### Request
+
 ```http
 GET /api/canva/v1/collections?type=curated HTTP/1.1
 Authorization: Bearer <token>
 ```
 
 #### Query Parameters
-| Parameter | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `type` | string | No | Filter by type: `brand_kit`, `church_year`, `curated`, or `all` (default: `all`) |
+
+| Parameter | Type   | Required | Description                                                                      |
+| :-------- | :----- | :------- | :------------------------------------------------------------------------------- |
+| `type`    | string | No       | Filter by type: `brand_kit`, `church_year`, `curated`, or `all` (default: `all`) |
 
 #### Response (`200 OK`)
+
 ```json
 {
   "collections": [
@@ -122,26 +132,30 @@ Authorization: Bearer <token>
 ---
 
 ### 3.3 `GET /api/canva/v1/assets`
+
 Searches and lists assets for display in Canva's sidebar media grid.
 
 #### Request
+
 ```http
 GET /api/canva/v1/assets?search=risti&format=svg&limit=20 HTTP/1.1
 Authorization: Bearer <token>
 ```
 
 #### Query Parameters
-| Parameter | Type | Required | Description |
-| :--- | :--- | :--- | :--- |
-| `search` | string | No | Search text (matches title, description, tags) |
-| `kind` | string | No | Filter: `logo`, `symbol`, `graphic`, `photo`, `badge` |
-| `format` | string | No | Filter: `svg`, `png`, `jpeg`, `webp` |
-| `collectionId` | UUID | No | Filter by collection |
-| `brandKitOnly` | boolean | No | If `true`, only returns official brand assets |
-| `page` | integer | No | Default: `1` |
-| `limit` | integer | No | Default: `20`, max `50` |
+
+| Parameter      | Type    | Required | Description                                           |
+| :------------- | :------ | :------- | :---------------------------------------------------- |
+| `search`       | string  | No       | Search text (matches title, description, tags)        |
+| `kind`         | string  | No       | Filter: `logo`, `symbol`, `graphic`, `photo`, `badge` |
+| `format`       | string  | No       | Filter: `svg`, `png`, `jpeg`, `webp`                  |
+| `collectionId` | UUID    | No       | Filter by collection                                  |
+| `brandKitOnly` | boolean | No       | If `true`, only returns official brand assets         |
+| `page`         | integer | No       | Default: `1`                                          |
+| `limit`        | integer | No       | Default: `20`, max `50`                               |
 
 #### Response (`200 OK`)
+
 ```json
 {
   "items": [
@@ -174,30 +188,36 @@ Authorization: Bearer <token>
 ---
 
 ### 3.4 `GET /api/canva/v1/assets/:id/thumbnail`
+
 Returns the lightweight (320px width) thumbnail image for the Canva side panel grid.
 
 #### Request
+
 ```http
 GET /api/canva/v1/assets/d71b8b2e-2a2b-4d44-9333-e7f0b5d90301/thumbnail HTTP/1.1
 Authorization: Bearer <token>
 ```
 
 #### Response (`200 OK` or `302 Found`)
+
 - **Headers:** `Content-Type: image/webp` (or `image/png`), `Cache-Control: public, max-age=86400, stale-while-revalidate=604800`
 - **Body:** Binary thumbnail image bytes (or 302 redirect to signed S3 CDN URL).
 
 ---
 
 ### 3.5 `POST /api/canva/v1/assets/:id/use` (Insert & Track Usage)
+
 **Called by the Canva app when the user selects or inserts an asset into their design, or when reporting an individual asset export.**
 
 This endpoint serves two critical purposes:
+
 1. **Records an immutable entry** in `AssetUsageLog` capturing the Canva context (`designId`, `designTitle`, timestamp, user) and the specific lifecycle phase:
    - `action: "inserted"`: Asset inserted onto the Canva design canvas.
    - `action: "exported"`: Design containing the asset was exported / published (to PiProgram, Sissi, ATEM, or downloaded).
 2. **Returns the high-resolution master asset metadata & download URL** for Canva's `@canva/asset` `upload()` API or direct element placement.
 
 #### Request (Insertion onto Canvas)
+
 ```http
 POST /api/canva/v1/assets/d71b8b2e-2a2b-4d44-9333-e7f0b5d90301/use HTTP/1.1
 Authorization: Bearer <token>
@@ -212,6 +232,7 @@ Content-Type: application/json
 ```
 
 #### Request (Export / Publish from Canva or Destination)
+
 ```http
 POST /api/canva/v1/assets/d71b8b2e-2a2b-4d44-9333-e7f0b5d90301/use HTTP/1.1
 Authorization: Bearer <token>
@@ -227,6 +248,7 @@ Content-Type: application/json
 ```
 
 #### Response (`200 OK`)
+
 ```json
 {
   "usageId": "u891b8b2-4d44-4d44-9333-e7f0b5d90999",
@@ -247,15 +269,18 @@ Content-Type: application/json
 ---
 
 ### 3.6 `POST /api/canva/v1/audit/export` (Design Export Report)
+
 **Called when a design is exported or published.**
 
 Can be invoked by:
+
 - The companion Canva app (`dev/canva-pieco-app`) right after export completes.
 - Downstream targets (such as **PiGateway** / **PiProgram** or **Sissi Signage**) when receiving or displaying a package with a known `canvaDesignId`.
 
 If `assetIds` is provided, the export is recorded for those specific assets. If omitted, Valopankki automatically resolves all assets previously registered as `inserted` into that `canvaDesignId` and logs corresponding `exported` audit records.
 
 #### Request
+
 ```http
 POST /api/canva/v1/audit/export HTTP/1.1
 Authorization: Bearer <token>
@@ -272,6 +297,7 @@ Content-Type: application/json
 ```
 
 #### Response (`200 OK`)
+
 ```json
 {
   "recorded": 1,
@@ -281,7 +307,7 @@ Content-Type: application/json
 }
 ```
 
-*(Note: `downloadUrl` is a presigned S3 URL valid for 15 minutes, accessible by the browser/Canva backend to download the full asset.)*
+_(Note: `downloadUrl` is a presigned S3 URL valid for 15 minutes, accessible by the browser/Canva backend to download the full asset.)_
 
 ---
 
@@ -383,16 +409,16 @@ export async function insertValopankkiAsset(assetSummary, designMetadata) {
   const res = await fetch(assetSummary.useUrl, {
     method: 'POST',
     headers: {
-      'Authorization': `Bearer ${token}`,
-      'Content-Type': 'application/json'
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
     },
     body: JSON.stringify({
       canvaDesignId: designMetadata?.designId,
       canvaDesignTitle: designMetadata?.title,
-      channel: 'canva'
-    })
+      channel: 'canva',
+    }),
   });
-  
+
   if (!res.ok) throw new Error(`Failed to use asset: ${res.statusText}`);
   const { asset } = await res.json();
 
@@ -401,13 +427,13 @@ export async function insertValopankkiAsset(assetSummary, designMetadata) {
     type: 'image',
     mimeType: asset.mimeType,
     url: asset.downloadUrl,
-    thumbnailUrl: assetSummary.thumbnailUrl
+    thumbnailUrl: assetSummary.thumbnailUrl,
   });
 
   // 3. Place on the user's canvas
   await addElementAtCursor({
     type: 'image',
-    ref: imageRef
+    ref: imageRef,
   });
 }
 ```
@@ -427,9 +453,9 @@ Standard JSON error format across all Canva API routes:
 }
 ```
 
-| HTTP Status | Error Code | Description |
-| :--- | :--- | :--- |
-| `401 Unauthorized` | `AUTH_REQUIRED` | Missing, expired, or invalid Tunnus token. Trigger re-authentication. |
-| `403 Forbidden` | `INSUFFICIENT_RIGHTS` | User does not have `valopankki-*-viewer` rights for this parish. |
-| `404 Not Found` | `ASSET_NOT_FOUND` | The requested asset or collection does not exist or has been withdrawn. |
-| `500 Server Error` | `INTERNAL_ERROR` | Internal error while fetching storage URLs or logging usage. |
+| HTTP Status        | Error Code            | Description                                                             |
+| :----------------- | :-------------------- | :---------------------------------------------------------------------- |
+| `401 Unauthorized` | `AUTH_REQUIRED`       | Missing, expired, or invalid Tunnus token. Trigger re-authentication.   |
+| `403 Forbidden`    | `INSUFFICIENT_RIGHTS` | User does not have `valopankki-*-viewer` rights for this parish.        |
+| `404 Not Found`    | `ASSET_NOT_FOUND`     | The requested asset or collection does not exist or has been withdrawn. |
+| `500 Server Error` | `INTERNAL_ERROR`      | Internal error while fetching storage URLs or logging usage.            |

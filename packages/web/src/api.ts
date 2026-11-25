@@ -7,8 +7,8 @@ export const MOCK_AUTH_HEADER =
 
 // Client-side fallback storage when API server is not running
 let clientAssets: Asset[] = [...SAMPLE_ASSETS];
-let clientBrandKit: BrandKit = { ...SAMPLE_BRAND_KIT };
-let clientUsageLogs: UsageLog[] = [...SAMPLE_USAGE_LOGS];
+const clientBrandKit: BrandKit = { ...SAMPLE_BRAND_KIT };
+const clientUsageLogs: UsageLog[] = [...SAMPLE_USAGE_LOGS];
 
 function getHeaders(customHeaders: Record<string, string> = {}): HeadersInit {
   return {
@@ -67,7 +67,7 @@ export async function fetchAssets(params: {
         (a) =>
           a.title.toLowerCase().includes(term) ||
           (a.description && a.description.toLowerCase().includes(term)) ||
-          a.tags.some((t) => t.toLowerCase().includes(term))
+          a.tags.some((t) => t.toLowerCase().includes(term)),
       );
     }
     if (params.kind) {
@@ -112,16 +112,23 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
   } catch {
     // Fallback: mock asset creation for immediate UI reactivity
     const file = formData.get('file') as File | null;
-    const title = (formData.get('title') as string) || (file?.name ? file.name.replace(/\.[^/.]+$/, '') : 'Uusi media');
-    const kind = (formData.get('kind') as any) || 'graphic';
+    const title =
+      (formData.get('title') as string) ||
+      (file?.name ? file.name.replace(/\.[^/.]+$/, '') : 'Uusi media');
+    const kind = (formData.get('kind') as Asset['kind']) || 'graphic';
     const isBrandAsset = formData.get('isBrandAsset') === 'true';
     const tagsRaw = (formData.get('tags') as string) || '';
     const tags = tagsRaw
-      ? tagsRaw.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean)
+      ? tagsRaw
+          .split(',')
+          .map((t) => t.trim().toLowerCase())
+          .filter(Boolean)
       : ['uusi', kind];
 
     const extension = file?.name ? file.name.split('.').pop()?.toLowerCase() : 'png';
-    const format = (['svg', 'png', 'jpeg', 'webp'].includes(extension || '') ? extension : 'png') as any;
+    const format = (
+      ['svg', 'png', 'jpeg', 'webp'].includes(extension || '') ? extension : 'png'
+    ) as Asset['format'];
 
     let previewUrl = '';
     if (file) {
@@ -148,10 +155,38 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
       previewUrl,
       originalDownloadUrl: previewUrl,
       variants: [
-        { variantType: 'thumb_320', format: 'webp', width: 320, height: 213, fileSizeBytes: '12000', url: previewUrl },
-        { variantType: 'preview_1080p', format: 'webp', width: 1080, height: 720, fileSizeBytes: '85000', url: previewUrl },
-        { variantType: 'aspect_16_9', format: 'webp', width: 1920, height: 1080, fileSizeBytes: '120000', url: previewUrl },
-        { variantType: 'aspect_1_1', format: 'webp', width: 800, height: 800, fileSizeBytes: '95000', url: previewUrl },
+        {
+          variantType: 'thumb_320',
+          format: 'webp',
+          width: 320,
+          height: 213,
+          fileSizeBytes: '12000',
+          url: previewUrl,
+        },
+        {
+          variantType: 'preview_1080p',
+          format: 'webp',
+          width: 1080,
+          height: 720,
+          fileSizeBytes: '85000',
+          url: previewUrl,
+        },
+        {
+          variantType: 'aspect_16_9',
+          format: 'webp',
+          width: 1920,
+          height: 1080,
+          fileSizeBytes: '120000',
+          url: previewUrl,
+        },
+        {
+          variantType: 'aspect_1_1',
+          format: 'webp',
+          width: 800,
+          height: 800,
+          fileSizeBytes: '95000',
+          url: previewUrl,
+        },
       ],
     };
 

@@ -14,8 +14,8 @@ const RIGHTS_LEVEL_RANK: Record<RightsLevel, number> = {
 
 export interface ValopankkiRight {
   parish: string | null; // e.g. 'riihimaki', or null for universal
-  collection: string;    // e.g. 'brand', 'general', 'all'
-  level: RightsLevel;    // 'viewer' | 'user' | 'uploader' | 'editor' | 'admin'
+  collection: string; // e.g. 'brand', 'general', 'all'
+  level: RightsLevel; // 'viewer' | 'user' | 'uploader' | 'editor' | 'admin'
 }
 
 export interface AuthContext {
@@ -45,7 +45,8 @@ declare module 'fastify' {
  */
 export function parseValopankkiGroup(group: string): ValopankkiRight | null {
   const trimmed = group.trim();
-  const pattern = /^(?:parish\/([a-zA-Z0-9_-]+)\/)?valopankki-([a-zA-Z0-9_-]+)-(viewer|user|uploader|editor|admin)$/;
+  const pattern =
+    /^(?:parish\/([a-zA-Z0-9_-]+)\/)?valopankki-([a-zA-Z0-9_-]+)-(viewer|user|uploader|editor|admin)$/;
   const match = pattern.exec(trimmed);
   if (!match) return null;
 
@@ -60,7 +61,7 @@ export function evaluateAccess(
   rights: ValopankkiRight[],
   parishSlug: string,
   targetCollection: string,
-  requiredLevel: RightsLevel
+  requiredLevel: RightsLevel,
 ): boolean {
   const reqRank = RIGHTS_LEVEL_RANK[requiredLevel];
 
@@ -71,7 +72,8 @@ export function evaluateAccess(
     }
 
     // Collection match: 'all' covers all collections, otherwise exact match
-    const collectionMatches = r.collection === 'all' || r.collection.toLowerCase() === targetCollection.toLowerCase();
+    const collectionMatches =
+      r.collection === 'all' || r.collection.toLowerCase() === targetCollection.toLowerCase();
     if (!collectionMatches) continue;
 
     // Check level rank
@@ -106,7 +108,7 @@ export interface VerifyTokenOptions {
  */
 export async function verifyTunnusToken(
   token: string,
-  options: VerifyTokenOptions = {}
+  options: VerifyTokenOptions = {},
 ): Promise<{ sub: string; email: string; name: string; groups: string[] }> {
   // Test/development mock token support
   if (token.startsWith('mock:')) {
@@ -118,7 +120,8 @@ export async function verifyTunnusToken(
     return { sub, email, name, groups };
   }
 
-  const issuer = options.issuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+  const issuer =
+    options.issuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
   const jwks = getJwks(issuer);
 
   const { payload } = await jwtVerify(token, jwks, {

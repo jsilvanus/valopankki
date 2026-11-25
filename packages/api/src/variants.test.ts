@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import sharp from 'sharp';
 import { prisma, withTenant } from './db.js';
-import { ensureBucket, putObject, buildOriginalKey } from './storage.js';
+import { ensureBucket, putObject } from './storage.js';
 import { processAssetVariants } from './variants.js';
 
 describe('Sharp Worker Multi-Variant Generator', () => {

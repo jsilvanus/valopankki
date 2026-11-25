@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import {
@@ -6,7 +7,7 @@ import {
   type CallToolResult,
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { withTenant, prisma } from '../db.js';
+import { withTenant } from '../db.js';
 import {
   detectAssetFormat,
   buildOriginalKey,
@@ -56,8 +57,10 @@ function errorResult(message: string): CallToolResult {
 function checkToolAuth(
   extra: Extra,
   requiredLevel: RightsLevel,
-  options: ValopankkiMcpOptions
-): { ok: true; orgId: string; userId: string; rightsLevel: RightsLevel } | { error: CallToolResult } {
+  options: ValopankkiMcpOptions,
+):
+  | { ok: true; orgId: string; userId: string; rightsLevel: RightsLevel }
+  | { error: CallToolResult } {
   const auth = extra.authInfo;
   const callerLevel = (auth?.extra?.rightsLevel as RightsLevel) || options.rightsLevel;
   const callerOrgId = (auth?.extra?.orgId as string) || options.orgId;
@@ -69,7 +72,7 @@ function checkToolAuth(
   if (callerRank < reqRank) {
     return {
       error: errorResult(
-        `Insufficient permissions: tool requires '${requiredLevel}' rights, but caller has '${callerLevel}'.`
+        `Insufficient permissions: tool requires '${requiredLevel}' rights, but caller has '${callerLevel}'.`,
       ),
     };
   }
@@ -83,7 +86,7 @@ function checkToolAuth(
 }
 
 export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpServer {
-  const { publicUrl, orgId, userId, parishSlug, rightsLevel } = options;
+  const { publicUrl, orgId, parishSlug, rightsLevel } = options;
   const userRank = RIGHTS_LEVEL_RANK[rightsLevel] || 1;
 
   const server = new McpServer(
@@ -98,7 +101,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           listChanged: true,
         },
       },
-    }
+    },
   );
 
   // =========================================================================
@@ -110,7 +113,8 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'brand_kit',
     'valopankki://brand-kit',
     {
-      description: 'Official parish brand kit including color palette, fonts, guidelines, and logos',
+      description:
+        'Official parish brand kit including color palette, fonts, guidelines, and logos',
     },
     async (uri) => {
       const data = await withTenant(orgId, async (tx) => {
@@ -150,7 +154,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           },
         ],
       };
-    }
+    },
   );
 
   // 2. valopankki://collections - List accessible collections
@@ -182,12 +186,12 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
                 assetCount: c._count.assets,
               })),
               null,
-              2
+              2,
             ),
           },
         ],
       };
-    }
+    },
   );
 
   // 3. valopankki://assets/{asset_id} - Asset metadata & variants
@@ -195,7 +199,8 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'asset_detail',
     new ResourceTemplate('valopankki://assets/{asset_id}', { list: undefined }),
     {
-      description: 'Metadata, formats, dimensions, and available variant aspect ratios for an asset',
+      description:
+        'Metadata, formats, dimensions, and available variant aspect ratios for an asset',
     },
     async (uri, variables) => {
       const assetId = String(variables.asset_id);
@@ -232,12 +237,12 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
                 })),
               },
               null,
-              2
+              2,
             ),
           },
         ],
       };
-    }
+    },
   );
 
   // =========================================================================
@@ -342,7 +347,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
-    }
+    },
   );
 
   // 2. valopankki_get_brand_kit [Requires: viewer]
@@ -391,7 +396,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
-    }
+    },
   );
 
   // 3. valopankki_get_asset_download_url [Requires: viewer/user]
@@ -400,15 +405,25 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'valopankki_get_asset_download_url',
     {
       description:
-        '[Requires: viewer/user] Issue a 1-hour presigned S3 download URL for an asset variant. Note: \'viewer\' rights are for browsing only and restricted to smaller preview versions (thumb_320); \'user\' rights or higher can download all sizes including original full-resolution master. Automatically records usage log.',
+        "[Requires: viewer/user] Issue a 1-hour presigned S3 download URL for an asset variant. Note: 'viewer' rights are for browsing only and restricted to smaller preview versions (thumb_320); 'user' rights or higher can download all sizes including original full-resolution master. Automatically records usage log.",
       inputSchema: {
         asset_id: z.string().describe('Canonical UUID of the asset'),
         variant: z
-          .enum(['original', 'thumb_320', 'preview_1080p', 'landscape_16_9', 'portrait_9_16', 'square_1_1'])
+          .enum([
+            'original',
+            'thumb_320',
+            'preview_1080p',
+            'landscape_16_9',
+            'portrait_9_16',
+            'square_1_1',
+          ])
           .default('preview_1080p')
           .optional()
           .describe('Image variant size or crop ratio (default: preview_1080p)'),
-        purpose: z.string().optional().describe('Context or reason for requesting the download URL'),
+        purpose: z
+          .string()
+          .optional()
+          .describe('Context or reason for requesting the download URL'),
         tracked_download: z
           .boolean()
           .default(true)
@@ -426,7 +441,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       // Restrict viewer to smaller px versions (thumb_320) only:
       if (callerRank < RIGHTS_LEVEL_RANK.user && variantType !== 'thumb_320') {
         return errorResult(
-          `Restricted: 'viewer' rights are for browsing only and may only download smaller preview variants (thumb_320). Downloading '${variantType}' or original masters requires 'user' rights or higher.`
+          `Restricted: 'viewer' rights are for browsing only and may only download smaller preview variants (thumb_320). Downloading '${variantType}' or original masters requires 'user' rights or higher.`,
         );
       }
 
@@ -486,7 +501,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
-    }
+    },
   );
 
   // 4. valopankki_use_asset [Requires: user]
@@ -496,11 +511,18 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       'valopankki_use_asset',
       {
         description:
-          '[Requires: user] Request asset for insertion/publication in an AI workflow or creative design tool, logging explicit usage details. Requires \'user\' rights or higher (not allowed for browsing-only viewer).',
+          "[Requires: user] Request asset for insertion/publication in an AI workflow or creative design tool, logging explicit usage details. Requires 'user' rights or higher (not allowed for browsing-only viewer).",
         inputSchema: {
           asset_id: z.string().describe('Canonical UUID of the asset to use'),
           variant: z
-            .enum(['original', 'thumb_320', 'preview_1080p', 'landscape_16_9', 'portrait_9_16', 'square_1_1'])
+            .enum([
+              'original',
+              'thumb_320',
+              'preview_1080p',
+              'landscape_16_9',
+              'portrait_9_16',
+              'square_1_1',
+            ])
             .default('original')
             .optional()
             .describe('Variant requested (default: original master)'),
@@ -566,7 +588,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
-      }
+      },
     );
   }
 
@@ -574,10 +596,18 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
   server.registerTool(
     'valopankki_list_recent_usage',
     {
-      description: '[Requires: viewer] Audit recent asset usage logs across Canva, MCP agents, and web downloads.',
+      description:
+        '[Requires: viewer] Audit recent asset usage logs across Canva, MCP agents, and web downloads.',
       inputSchema: {
         asset_id: z.string().optional().describe('Optional filter by asset UUID'),
-        limit: z.number().int().min(1).max(100).default(20).optional().describe('Number of records to return'),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(20)
+          .optional()
+          .describe('Number of records to return'),
       },
     },
     async (args, extra) => {
@@ -611,7 +641,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       } catch (err) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
-    }
+    },
   );
 
   // 6. valopankki_upload_asset [Requires: uploader]
@@ -626,10 +656,20 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           file_type: z.enum(['svg', 'png', 'photo', 'graphic']).describe('Media classification'),
           content_base64: z.string().min(1).describe('Base64-encoded binary content'),
           filename: z.string().min(1).describe('Original filename (e.g. logo.svg or banner.png)'),
-          description: z.string().optional().describe('Asset description or prompt used to generate'),
-          collection_id: z.string().optional().describe('Optional destination collection ID or name'),
+          description: z
+            .string()
+            .optional()
+            .describe('Asset description or prompt used to generate'),
+          collection_id: z
+            .string()
+            .optional()
+            .describe('Optional destination collection ID or name'),
           tags: z.array(z.string()).optional().describe('Tags to attach'),
-          is_brand_asset: z.boolean().default(false).optional().describe('Whether this is a core brand asset'),
+          is_brand_asset: z
+            .boolean()
+            .default(false)
+            .optional()
+            .describe('Whether this is a core brand asset'),
         },
       },
       async (args, extra) => {
@@ -718,7 +758,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
-      }
+      },
     );
   }
 
@@ -774,14 +814,15 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
-      }
+      },
     );
 
     // 8. valopankki_update_brand_kit [Requires: editor]
     server.registerTool(
       'valopankki_update_brand_kit',
       {
-        description: '[Requires: editor] Update parish brand kit colors, typography, or guidelines.',
+        description:
+          '[Requires: editor] Update parish brand kit colors, typography, or guidelines.',
         inputSchema: {
           primary_font: z.string().optional().describe('Primary body font'),
           heading_font: z.string().optional().describe('Heading font'),
@@ -792,7 +833,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
                 name: z.string(),
                 hex: z.string(),
                 role: z.string(),
-              })
+              }),
             )
             .optional()
             .describe('Color palette array'),
@@ -807,7 +848,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             const existing = await tx.brandKit.findFirst({ where: { orgId: auth.orgId } });
             const primaryColors = args.colors
               ? args.colors.map((c) => c.hex)
-              : (existing?.primaryColors || ['#0D2C54', '#F4B942']);
+              : existing?.primaryColors || ['#0D2C54', '#F4B942'];
             const fonts = [
               { name: 'Otsikot', family: args.heading_font || 'Playfair Display' },
               { name: 'Leipäteksti', family: args.primary_font || 'Inter' },
@@ -824,7 +865,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
               return tx.brandKit.update({
                 where: { id: existing.id },
-                data: data as any,
+                data: data as unknown as Prisma.BrandKitUpdateInput,
               });
             } else {
               return tx.brandKit.create({
@@ -843,7 +884,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
-      }
+      },
     );
   }
 
@@ -882,7 +923,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
         } catch (err) {
           return errorResult(err instanceof Error ? err.message : String(err));
         }
-      }
+      },
     );
   }
 

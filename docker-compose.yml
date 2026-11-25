@@ -6,11 +6,11 @@ services:
       POSTGRES_USER: valopankki
       POSTGRES_PASSWORD: valopankki
     ports:
-      - "5433:5432"
+      - '5433:5432'
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U valopankki -d valopankki"]
+      test: ['CMD-SHELL', 'pg_isready -U valopankki -d valopankki']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -23,18 +23,18 @@ services:
       - mkdir -p /data/s3 /data/versions /data/iam && exec versitygw "$$@"
       - versitygw
     command:
-      - "--port=:7070"
-      - "--health=/health"
-      - "--iam-dir=/data/iam"
-      - "--quiet"
-      - "posix"
-      - "--versioning-dir=/data/versions"
-      - "/data/s3"
+      - '--port=:7070'
+      - '--health=/health'
+      - '--iam-dir=/data/iam'
+      - '--quiet'
+      - 'posix'
+      - '--versioning-dir=/data/versions'
+      - '/data/s3'
     environment:
       ROOT_ACCESS_KEY: valopankki
       ROOT_SECRET_KEY: valopankki-local
     ports:
-      - "9005:7070"
+      - '9005:7070'
     volumes:
       - s3-data:/data
 

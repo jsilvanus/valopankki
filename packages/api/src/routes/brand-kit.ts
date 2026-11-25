@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { Prisma } from '@prisma/client';
 import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
 
@@ -55,7 +56,7 @@ export const brandKitRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
           })),
         };
       });
-    }
+    },
   );
 
   // PUT Brand Kit (Update colors, guidelines, fonts)
@@ -97,7 +98,7 @@ export const brandKitRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
               orgId: auth.orgId,
               name: body.name || `${auth.parishSlug} Pääbrändi`,
               primaryColors: body.primaryColors || ['#0D2C54', '#F4B41A', '#F8F9FA'],
-              fonts: (body.fonts as any) || [],
+              fonts: (body.fonts as unknown as Prisma.InputJsonValue) || [],
               guidelines: body.guidelines || null,
             },
           });
@@ -107,7 +108,7 @@ export const brandKitRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
             data: {
               name: body.name ?? brandKit.name,
               primaryColors: body.primaryColors ?? brandKit.primaryColors,
-              fonts: (body.fonts as any) ?? brandKit.fonts,
+              fonts: (body.fonts as unknown as Prisma.InputJsonValue) ?? brandKit.fonts,
               guidelines: body.guidelines ?? brandKit.guidelines,
             },
           });
@@ -115,6 +116,6 @@ export const brandKitRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
 
         return brandKit;
       });
-    }
+    },
   );
 };

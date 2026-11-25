@@ -70,6 +70,6 @@ export const usageRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           })),
         };
       });
-    }
+    },
   );
 };

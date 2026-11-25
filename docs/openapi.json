@@ -28,9 +28,7 @@
     },
     "/api/canva/v1/brand-kit": {
       "get": {
-        "tags": [
-          "Canva API"
-        ],
+        "tags": ["Canva API"],
         "description": "Get parish brand kit details, logos, and color codes for Canva",
         "responses": {
           "200": {
@@ -109,9 +107,7 @@
     },
     "/api/canva/v1/collections": {
       "get": {
-        "tags": [
-          "Canva API"
-        ],
+        "tags": ["Canva API"],
         "description": "List collections and graphic bundles for Canva",
         "parameters": [
           {
@@ -132,9 +128,7 @@
     },
     "/api/canva/v1/assets": {
       "get": {
-        "tags": [
-          "Canva API"
-        ],
+        "tags": ["Canva API"],
         "description": "Browse and search assets in Canva sidebar media grid",
         "parameters": [
           {
@@ -205,9 +199,7 @@
     },
     "/api/canva/v1/assets/{id}/thumbnail": {
       "get": {
-        "tags": [
-          "Canva API"
-        ],
+        "tags": ["Canva API"],
         "description": "Cached fast thumbnail for Canva media grid (320px)",
         "parameters": [
           {
@@ -228,9 +220,7 @@
     },
     "/api/canva/v1/assets/{id}/use": {
       "post": {
-        "tags": [
-          "Canva API"
-        ],
+        "tags": ["Canva API"],
         "description": "Records asset usage in Canva and returns download URL for insertion",
         "requestBody": {
           "required": true,
@@ -273,9 +263,7 @@
     },
     "/api/v1/assets/": {
       "get": {
-        "tags": [
-          "Assets"
-        ],
+        "tags": ["Assets"],
         "description": "Search and filter media library assets",
         "parameters": [
           {
@@ -346,9 +334,7 @@
     },
     "/api/v1/assets/upload": {
       "post": {
-        "tags": [
-          "Assets"
-        ],
+        "tags": ["Assets"],
         "description": "Upload a new media asset (SVG, PNG, JPEG, WebP) with automated variant generation",
         "responses": {
           "200": {
@@ -359,9 +345,7 @@
     },
     "/api/v1/assets/{id}": {
       "get": {
-        "tags": [
-          "Assets"
-        ],
+        "tags": ["Assets"],
         "description": "Get asset detail and presigned download URLs for all sizes",
         "parameters": [
           {
@@ -380,9 +364,7 @@
         }
       },
       "delete": {
-        "tags": [
-          "Assets"
-        ],
+        "tags": ["Assets"],
         "description": "Delete an asset and its rendered variants",
         "parameters": [
           {
@@ -403,9 +385,7 @@
     },
     "/api/v1/assets/{id}/download-start": {
       "get": {
-        "tags": [
-          "Assets"
-        ],
+        "tags": ["Assets"],
         "description": "Tracked asset download: records download_started event to AssetUsageLog and redirects to presigned S3 URL",
         "parameters": [
           {
@@ -461,9 +441,7 @@
     },
     "/api/v1/brand-kit/": {
       "get": {
-        "tags": [
-          "Brand Kit"
-        ],
+        "tags": ["Brand Kit"],
         "description": "Get parish brand kit details, colors, fonts, and pinned logos",
         "responses": {
           "200": {
@@ -472,9 +450,7 @@
         }
       },
       "put": {
-        "tags": [
-          "Brand Kit"
-        ],
+        "tags": ["Brand Kit"],
         "description": "Update parish brand kit colors, guidelines, and typography",
         "requestBody": {
           "required": true,
@@ -516,9 +492,7 @@
     },
     "/api/v1/collections/": {
       "get": {
-        "tags": [
-          "Collections"
-        ],
+        "tags": ["Collections"],
         "description": "List collections and graphic bundles",
         "responses": {
           "200": {
@@ -527,9 +501,7 @@
         }
       },
       "post": {
-        "tags": [
-          "Collections"
-        ],
+        "tags": ["Collections"],
         "description": "Create a new collection or brand kit category",
         "requestBody": {
           "required": true,
@@ -537,9 +509,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "name"
-                ],
+                "required": ["name"],
                 "properties": {
                   "name": {
                     "type": "string"
@@ -565,9 +535,7 @@
     },
     "/api/v1/collections/{collectionId}/assets/{assetId}": {
       "post": {
-        "tags": [
-          "Collections"
-        ],
+        "tags": ["Collections"],
         "description": "Add an asset to a collection",
         "parameters": [
           {
@@ -596,9 +564,7 @@
     },
     "/api/v1/usage-logs/": {
       "get": {
-        "tags": [
-          "Usage Logs"
-        ],
+        "tags": ["Usage Logs"],
         "description": "List asset usage history (Canva insertions, downloads, timestamps)",
         "parameters": [
           {

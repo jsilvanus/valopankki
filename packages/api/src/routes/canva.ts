@@ -105,7 +105,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           })),
         };
       });
-    }
+    },
   );
 
   // 2. GET /api/canva/v1/collections
@@ -152,7 +152,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           })),
         };
       });
-    }
+    },
   );
 
   // 3. GET /api/canva/v1/assets
@@ -253,7 +253,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           },
         };
       });
-    }
+    },
   );
 
   // 4. GET /api/canva/v1/assets/:id/thumbnail
@@ -291,7 +291,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           .header('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800')
           .send(buffer);
       });
-    }
+    },
   );
 
   // 5. POST /api/canva/v1/assets/:id/use (Insert & Record Usage)
@@ -332,7 +332,9 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
 
         if (!asset || asset.status === 'withdrawn') {
-          return reply.status(404).send({ error: 'Asset not found or withdrawn', code: 'ASSET_NOT_FOUND' });
+          return reply
+            .status(404)
+            .send({ error: 'Asset not found or withdrawn', code: 'ASSET_NOT_FOUND' });
         }
 
         // 1. Record immutable usage log
@@ -366,6 +368,6 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           recordedAt: log.timestamp.toISOString(),
         };
       });
-    }
+    },
   );
 };

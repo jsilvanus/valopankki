@@ -17,7 +17,9 @@ test.describe('Valopankki Brand Kit & Media Library E2E', () => {
     await page.goto('/');
 
     // Default view: Brändikitti
-    await expect(page.getByRole('heading', { name: 'Seurakunnan virallinen brändikitti' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Seurakunnan virallinen brändikitti' }),
+    ).toBeVisible();
     await expect(page.getByText('Viralliset brändivärit')).toBeVisible();
     await expect(page.getByText('#0D2C54').first()).toBeVisible();
 
@@ -52,7 +54,9 @@ test.describe('Valopankki Brand Kit & Media Library E2E', () => {
     await expect(page.getByText('Riihimäen seurakunta — Päälogo (Vaalea tausta)')).toBeVisible();
   });
 
-  test('opens and closes Asset Detail Modal with metadata and Canva integration', async ({ page }) => {
+  test('opens and closes Asset Detail Modal with metadata and Canva integration', async ({
+    page,
+  }) => {
     await page.goto('/');
     await page.getByRole('button', { name: /Mediakirjasto/ }).click();
 
@@ -61,7 +65,9 @@ test.describe('Valopankki Brand Kit & Media Library E2E', () => {
 
     // Modal should be visible
     const modal = page.locator('.modal-container');
-    await expect(modal.getByRole('heading', { name: 'Riihimäen seurakunta — Päälogo (Vaalea tausta)' })).toBeVisible();
+    await expect(
+      modal.getByRole('heading', { name: 'Riihimäen seurakunta — Päälogo (Vaalea tausta)' }),
+    ).toBeVisible();
     await expect(modal.getByText('Käytä Canvassa')).toBeVisible();
     await expect(modal.getByText('Lataa formaatit ja koot')).toBeVisible();
     await expect(modal.getByText('Alkuperäinen Master (SVG)')).toBeVisible();
@@ -77,13 +83,17 @@ test.describe('Valopankki Brand Kit & Media Library E2E', () => {
     // Click "+ Lataa uusi media"
     await page.getByRole('button', { name: '+ Lataa uusi media' }).click();
 
-    await expect(page.getByRole('heading', { name: 'Lataa uusi media Valopankkiin' })).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Lataa uusi media Valopankkiin' }),
+    ).toBeVisible();
     await expect(page.getByText(/Pudota tiedosto tähän/)).toBeVisible();
     await expect(page.getByLabel('Otsikko *')).toBeVisible();
     await expect(page.getByLabel('Tyyppi')).toBeVisible();
 
     // Close modal
     await page.getByRole('button', { name: 'Peruuta' }).click();
-    await expect(page.getByRole('heading', { name: 'Lataa uusi media Valopankkiin' })).not.toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: 'Lataa uusi media Valopankkiin' }),
+    ).not.toBeVisible();
   });
 });

@@ -10,7 +10,9 @@ describe('PostgreSQL Row-Level Security (RLS) Tenant Isolation', () => {
 
   // Application client (NOSUPERUSER, NOBYPASSRLS - production equivalent)
   const appPrisma = new PrismaClient({
-    datasources: { db: { url: 'postgresql://valopankki_app:valopankki_app@localhost:5433/valopankki' } },
+    datasources: {
+      db: { url: 'postgresql://valopankki_app:valopankki_app@localhost:5433/valopankki' },
+    },
   });
 
   let orgAId: string;
@@ -61,7 +63,7 @@ describe('PostgreSQL Row-Level Security (RLS) Tenant Isolation', () => {
           },
         });
       },
-      appPrisma
+      appPrisma,
     );
 
     expect(assetA.id).toBeDefined();
@@ -72,7 +74,7 @@ describe('PostgreSQL Row-Level Security (RLS) Tenant Isolation', () => {
       async (tx) => {
         return await tx.asset.findMany();
       },
-      appPrisma
+      appPrisma,
     );
 
     expect(assetsInA.some((a) => a.id === assetA.id)).toBe(true);
@@ -84,7 +86,7 @@ describe('PostgreSQL Row-Level Security (RLS) Tenant Isolation', () => {
       async (tx) => {
         return await tx.asset.findMany();
       },
-      appPrisma
+      appPrisma,
     );
 
     expect(assetsInB.length).toBe(0);
@@ -113,8 +115,8 @@ describe('PostgreSQL Row-Level Security (RLS) Tenant Isolation', () => {
             },
           });
         },
-        appPrisma
-      )
+        appPrisma,
+      ),
     ).rejects.toThrow();
   });
 });

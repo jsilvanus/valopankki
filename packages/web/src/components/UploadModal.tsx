@@ -31,7 +31,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     const allowed = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp'];
     const name = file.name.toLowerCase();
     const hasValidExt =
-      name.endsWith('.svg') || name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg') || name.endsWith('.webp');
+      name.endsWith('.svg') ||
+      name.endsWith('.png') ||
+      name.endsWith('.jpg') ||
+      name.endsWith('.jpeg') ||
+      name.endsWith('.webp');
 
     if (!allowed.includes(file.type) && !hasValidExt) {
       setErrorMessage('Vain SVG, PNG, JPEG ja WebP -tiedostot ovat tuettuja.');
@@ -103,15 +107,23 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       setUploadProgress(100);
       setSuccessAsset(created);
       onUploadSuccess(created);
-    } catch (err: any) {
-      setErrorMessage(err?.message || 'Lataus epäonnistui. Tarkista verkkoyhteys ja oikeudet.');
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Lataus epäonnistui. Tarkista verkkoyhteys ja oikeudet.';
+      setErrorMessage(msg);
       setIsUploading(false);
     }
   };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-container" style={{ maxWidth: '620px' }} onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-container"
+        style={{ maxWidth: '620px' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="modal-header">
           <h3>Lataa uusi media Valopankkiin</h3>
           <button type="button" className="modal-close-btn" onClick={onClose} title="Sulje">
@@ -122,12 +134,28 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         <div className="modal-body">
           {successAsset ? (
             <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
-              <CheckCircle2 size={56} style={{ color: 'var(--color-success)', margin: '0 auto 1rem' }} />
-              <h3 style={{ fontFamily: 'var(--font-serif)', color: 'var(--color-navy)', marginBottom: '0.5rem' }}>
+              <CheckCircle2
+                size={56}
+                style={{ color: 'var(--color-success)', margin: '0 auto 1rem' }}
+              />
+              <h3
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  color: 'var(--color-navy)',
+                  marginBottom: '0.5rem',
+                }}
+              >
                 Media ladattu onnistuneesti!
               </h3>
-              <p style={{ color: 'var(--color-text-secondary)', fontSize: '0.9rem', marginBottom: '1.5rem' }}>
-                Asetti &quot;{successAsset.title}&quot; on nyt käytettävissä mediakirjastossa ja valmiina synkronoitu Canvaan.
+              <p
+                style={{
+                  color: 'var(--color-text-secondary)',
+                  fontSize: '0.9rem',
+                  marginBottom: '1.5rem',
+                }}
+              >
+                Asetti &quot;{successAsset.title}&quot; on nyt käytettävissä mediakirjastossa ja
+                valmiina synkronoitu Canvaan.
               </p>
               <button type="button" className="btn btn-primary" onClick={onClose}>
                 Sulje ja tarkastele kirjastoa
@@ -157,10 +185,13 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 />
                 <UploadCloud className="dropzone-icon" />
                 <div className="dropzone-title">
-                  {selectedFile ? 'Vaihda valittu tiedosto' : 'Pudota tiedosto tähän tai klikkaa ja selaa'}
+                  {selectedFile
+                    ? 'Vaihda valittu tiedosto'
+                    : 'Pudota tiedosto tähän tai klikkaa ja selaa'}
                 </div>
                 <div className="dropzone-hint">
-                  Tuetut formaatit: SVG (vektori), PNG (läpinäkyvä), JPEG ja WebP. Enimmäiskoko 50 MB.
+                  Tuetut formaatit: SVG (vektori), PNG (läpinäkyvä), JPEG ja WebP. Enimmäiskoko 50
+                  MB.
                 </div>
 
                 {selectedFile && (
@@ -251,7 +282,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     onChange={(e) => setIsBrandAsset(e.target.checked)}
                   />
                   <span>
-                    <Sparkles size={14} style={{ display: 'inline', color: 'var(--color-gold)', marginRight: '4px' }} />
+                    <Sparkles
+                      size={14}
+                      style={{ display: 'inline', color: 'var(--color-gold)', marginRight: '4px' }}
+                    />
                     Merkitse viralliseksi brändiasetiksi (näytetään Brändikitti-näkymässä)
                   </span>
                 </label>
@@ -277,7 +311,14 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       }}
                     />
                   </div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)', marginTop: '0.35rem', textAlign: 'right' }}>
+                  <div
+                    style={{
+                      fontSize: '0.75rem',
+                      color: 'var(--color-text-muted)',
+                      marginTop: '0.35rem',
+                      textAlign: 'right',
+                    }}
+                  >
                     Käsitellään ja luodaan variantit... {uploadProgress}%
                   </div>
                 </div>
@@ -294,10 +335,19 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   borderTop: '1px solid var(--color-border)',
                 }}
               >
-                <button type="button" className="btn btn-outline" onClick={onClose} disabled={isUploading}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={onClose}
+                  disabled={isUploading}
+                >
                   Peruuta
                 </button>
-                <button type="submit" className="btn btn-primary" disabled={isUploading || !selectedFile}>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isUploading || !selectedFile}
+                >
                   <UploadCloud size={16} />
                   <span>{isUploading ? 'Ladataan...' : 'Tallenna Valopankkiin'}</span>
                 </button>

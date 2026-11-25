@@ -35,13 +35,15 @@ export interface Asset {
   previewUrl?: string | undefined;
   originalDownloadUrl?: string | undefined;
   variants?: AssetVariant[] | undefined;
-  variantUrls?: {
-    type: string;
-    format: string;
-    width: number;
-    height: number;
-    url: string;
-  }[] | undefined;
+  variantUrls?:
+    | {
+        type: string;
+        format: string;
+        width: number;
+        height: number;
+        url: string;
+      }[]
+    | undefined;
 }
 
 export interface FontDefinition {

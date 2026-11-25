@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js';
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
@@ -21,7 +21,9 @@ export interface McpHttpOptions {
 export function wwwAuthenticate(publicUrl: string, error?: string, description?: string): string {
   return (
     `Bearer resource_metadata="${publicUrl}/.well-known/oauth-protected-resource/mcp", scope="viewer"` +
-    (error ? `, error="${error}", error_description="${description || 'The access token is invalid or expired.'}"` : '')
+    (error
+      ? `, error="${error}", error_description="${description || 'The access token is invalid or expired.'}"`
+      : '')
   );
 }
 
@@ -33,7 +35,10 @@ function methodNotAllowed() {
   };
 }
 
-export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions = {}): Promise<void> {
+export async function mountMcpHttp(
+  app: FastifyInstance,
+  options: McpHttpOptions = {},
+): Promise<void> {
   const getPublicUrl = (req: { protocol: string; hostname: string }): string => {
     return options.publicUrl || process.env.BASE_URL || `${req.protocol}://${req.hostname}`;
   };
@@ -90,7 +95,11 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
     }
 
     if (!rightsLevel) {
-      return challenge(403, 'insufficient_scope', `No Valopankki access for parish '${parishSlug}'`);
+      return challenge(
+        403,
+        'insufficient_scope',
+        `No Valopankki access for parish '${parishSlug}'`,
+      );
     }
 
     // Resolve tenant organization from DB
@@ -170,9 +179,13 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
   app.delete('/mcp', async (_request, reply) => reply.code(405).send(methodNotAllowed()));
 
   // 4. RFC 9728 Discovery endpoints
-  const sendProtectedResource = (req: { protocol: string; hostname: string }, reply: any) => {
+  const sendProtectedResource = (
+    req: { protocol: string; hostname: string },
+    reply: FastifyReply,
+  ) => {
     const publicUrl = getPublicUrl(req);
-    const issuer = options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+    const issuer =
+      options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
     return reply.send({
       resource: `${publicUrl}/mcp`,
       authorization_servers: [issuer, publicUrl],
@@ -182,10 +195,10 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
   };
 
   app.get('/.well-known/oauth-protected-resource/mcp', async (request, reply) =>
-    sendProtectedResource(request, reply)
+    sendProtectedResource(request, reply),
   );
   app.get('/.well-known/oauth-protected-resource', async (request, reply) =>
-    sendProtectedResource(request, reply)
+    sendProtectedResource(request, reply),
   );
 
   // 5. RFC 8414 Authorization Server Metadata
@@ -206,7 +219,8 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
   // 6. Non-Destructive OAuth 2.0 PKCE Relay to Tunnus OIDC
   app.get('/oauth/authorize', async (request, reply) => {
     const publicUrl = getPublicUrl(request);
-    const issuer = options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+    const issuer =
+      options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
     const q = (request.query || {}) as Record<string, string | undefined>;
 
     // Build target authorization URL at Tunnus OIDC (/auth)
@@ -226,7 +240,8 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
 
   app.post('/oauth/token', async (request, reply) => {
     const publicUrl = getPublicUrl(request);
-    const issuer = options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+    const issuer =
+      options.oidcIssuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
     const body = (request.body || {}) as Record<string, string | undefined>;
 
     reply.header('Cache-Control', 'no-store');

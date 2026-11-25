@@ -11,7 +11,11 @@ export const SAMPLE_BRAND_KIT: BrandKit = {
   primaryColors: ['#0D2C54', '#F4B41A', '#F8F9FA', '#2B4C7E', '#EAE6DF', '#121826'],
   fonts: [
     { name: 'Otsikot ja nostot', family: 'Lora', style: 'Serif (Klassinen, arvokas)' },
-    { name: 'Leipäteksti ja käyttöliittymä', family: 'Inter', style: 'Sans-serif (Moderni, selkeä)' },
+    {
+      name: 'Leipäteksti ja käyttöliittymä',
+      family: 'Inter',
+      style: 'Sans-serif (Moderni, selkeä)',
+    },
   ],
   guidelines:
     'Riihimäen seurakunnan visuaalinen ilme rakentuu perinteikkään laivastonsinisen (#0D2C54) ja juhlavan kirkkokullan (#F4B41A) harmonialle. Logoja tulee aina käyttää riittävällä suoja-alueella. Vektori-SVG on ensisijainen digitaalisissa julkaisuissa ja painotuotteissa.',
@@ -180,7 +184,8 @@ export const SAMPLE_ASSETS: Asset[] = [
   {
     id: 'asset-logo-navy',
     title: 'Riihimäen seurakunta — Päälogo (Vaalea tausta)',
-    description: 'Virallinen vaakasuora päälogo seurakunnan sinisellä tekstillä ja kultaisella liekillä.',
+    description:
+      'Virallinen vaakasuora päälogo seurakunnan sinisellä tekstillä ja kultaisella liekillä.',
     format: 'svg',
     kind: 'logo',
     mimeType: 'image/svg+xml',
@@ -197,16 +202,45 @@ export const SAMPLE_ASSETS: Asset[] = [
     previewUrl: LOGO_NAVY_SVG,
     originalDownloadUrl: LOGO_NAVY_SVG,
     variants: [
-      { variantType: 'thumb_320', format: 'webp', width: 320, height: 96, fileSizeBytes: '8200', url: LOGO_NAVY_SVG },
-      { variantType: 'preview_1080p', format: 'webp', width: 1080, height: 324, fileSizeBytes: '24100', url: LOGO_NAVY_SVG },
-      { variantType: 'aspect_16_9', format: 'webp', width: 1920, height: 1080, fileSizeBytes: '38200', url: LOGO_NAVY_SVG },
-      { variantType: 'aspect_1_1', format: 'webp', width: 1080, height: 1080, fileSizeBytes: '31400', url: LOGO_NAVY_SVG },
+      {
+        variantType: 'thumb_320',
+        format: 'webp',
+        width: 320,
+        height: 96,
+        fileSizeBytes: '8200',
+        url: LOGO_NAVY_SVG,
+      },
+      {
+        variantType: 'preview_1080p',
+        format: 'webp',
+        width: 1080,
+        height: 324,
+        fileSizeBytes: '24100',
+        url: LOGO_NAVY_SVG,
+      },
+      {
+        variantType: 'aspect_16_9',
+        format: 'webp',
+        width: 1920,
+        height: 1080,
+        fileSizeBytes: '38200',
+        url: LOGO_NAVY_SVG,
+      },
+      {
+        variantType: 'aspect_1_1',
+        format: 'webp',
+        width: 1080,
+        height: 1080,
+        fileSizeBytes: '31400',
+        url: LOGO_NAVY_SVG,
+      },
     ],
   },
   {
     id: 'asset-logo-dark',
     title: 'Riihimäen seurakunta — Päälogo (Tumma tausta)',
-    description: 'Virallinen vaakasuora päälogo tummansiniselle taustalle valkoisella ja kultaisella tekstillä.',
+    description:
+      'Virallinen vaakasuora päälogo tummansiniselle taustalle valkoisella ja kultaisella tekstillä.',
     format: 'svg',
     kind: 'logo',
     mimeType: 'image/svg+xml',
@@ -223,8 +257,22 @@ export const SAMPLE_ASSETS: Asset[] = [
     previewUrl: LOGO_DARK_SVG,
     originalDownloadUrl: LOGO_DARK_SVG,
     variants: [
-      { variantType: 'thumb_320', format: 'webp', width: 320, height: 96, fileSizeBytes: '8400', url: LOGO_DARK_SVG },
-      { variantType: 'preview_1080p', format: 'webp', width: 1080, height: 324, fileSizeBytes: '25200', url: LOGO_DARK_SVG },
+      {
+        variantType: 'thumb_320',
+        format: 'webp',
+        width: 320,
+        height: 96,
+        fileSizeBytes: '8400',
+        url: LOGO_DARK_SVG,
+      },
+      {
+        variantType: 'preview_1080p',
+        format: 'webp',
+        width: 1080,
+        height: 324,
+        fileSizeBytes: '25200',
+        url: LOGO_DARK_SVG,
+      },
     ],
   },
   {
@@ -250,7 +298,8 @@ export const SAMPLE_ASSETS: Asset[] = [
   {
     id: 'asset-dove-emblem',
     title: 'Liturginen kyyhky ja risti — Pyhä Henki',
-    description: 'Seurakunnan seremoniallinen kyyhkytunnus kastetodistuksiin ja konfirmaatiomateriaaleihin.',
+    description:
+      'Seurakunnan seremoniallinen kyyhkytunnus kastetodistuksiin ja konfirmaatiomateriaaleihin.',
     format: 'svg',
     kind: 'symbol',
     mimeType: 'image/svg+xml',

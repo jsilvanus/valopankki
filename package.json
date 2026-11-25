@@ -1,6 +1,7 @@
 {
   "name": "valopankki",
   "private": true,
+  "type": "module",
   "version": "0.1.0",
   "packageManager": "pnpm@10.15.0",
   "engines": {

@@ -28,14 +28,18 @@ The initial roadmap for Valopankki was structured around a volunteer photographi
 ## Decision
 
 ### 1. MVP Pivot to Brand Kit & Media Library
+
 Phase 1 is officially re-scoped to deliver:
+
 - Multi-asset storage and metadata management (SVG, PNG, JPEG, WebP).
 - Brand kit organization: color schemes, typography guides, logos, liturgical symbols, and seasonal graphic collections.
 - Responsive Web UI for browsing, searching, filtering, uploading, and managing assets.
 - Deferred to Phase 2: Subject voice consent capture, public withdrawal tokens, photographer tax card/payout workflows, and external crowdsourcing event portals.
 
 ### 2. Multi-Variant Asset Generation
+
 Adopt a multi-variant rendering pipeline inspired by `piprogram` (`step-cache.ts`):
+
 - **Raw Master:** Preserved bit-for-bit in S3 (especially vector SVGs).
 - **Thumbnail:** 320px width for fast grid loading in both the Web UI and Canva side panel.
 - **Web Preview:** 1080p / 1200px responsive preview.
@@ -43,7 +47,9 @@ Adopt a multi-variant rendering pipeline inspired by `piprogram` (`step-cache.ts
 - Handled asynchronously via Sharp in the worker package (`packages/worker`).
 
 ### 3. Dedicated Canva API (`/api/canva/v1/`)
+
 To maintain strict architectural separation between internal system management and the Canva iframe/app integration:
+
 - Dedicated Fastify route plugin registered under `/api/canva/v1/`.
 - Permissive CORS configured specifically for Canva origins (`*.canva-apps.com`).
 - Primary endpoints:
@@ -53,17 +59,23 @@ To maintain strict architectural separation between internal system management a
   - `GET /api/canva/v1/collections`: Lists available brand kits, collections, and church-year graphics.
 
 ### 4. Asset Usage Log and Notification Pipeline
+
 Every asset insertion or download must generate an immutable entry in `AssetUsageLog`:
+
 - `id`, `org_id`, `asset_id`, `user_id` (or Canva client identifier), `channel` (`canva`, `web_download`, `cms`, `print`), `context` (Canva design ID, design title, or document context), `timestamp`, and client metadata.
 - Emits an internal domain event `asset.used` so downstream listeners can trigger notifications to brand managers or uploaders when their assets are used.
 
 ### 5. Tunnus OIDC Compliance & Group-Based Rights
+
 Authentication uses standard OpenID Connect (Authorization Code flow + PKCE / Bearer tokens) against Tunnus.
 Rights are derived from the Tunnus `groups` claim using the hierarchical syntax:
+
 ```text
 [parish/<parish-slug>/]valopankki-<collection>-<rightslevel>
 ```
+
 Examples:
+
 - `parish/riihimaki/valopankki-brand-viewer`: Read and use Riihimäki brand kit assets in Canva and Web UI.
 - `parish/riihimaki/valopankki-brand-editor`: Create, upload, and update brand kit logos, colors, and symbols.
 - `parish/riihimaki/valopankki-general-uploader`: Upload photos and graphics to general parish collections.

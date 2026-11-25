@@ -28,17 +28,18 @@ describe('S3 Storage & Multi-Format Asset Operations', () => {
     const assetId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
     expect(buildOriginalKey(orgId, assetId, 'parish-logo.svg')).toBe(
-      `${orgId}/assets/${assetId}/original.svg`
+      `${orgId}/assets/${assetId}/original.svg`,
     );
 
     expect(buildVariantKey(orgId, assetId, 'thumb_320', 'webp')).toBe(
-      `${orgId}/assets/${assetId}/variants/thumb_320.webp`
+      `${orgId}/assets/${assetId}/variants/thumb_320.webp`,
     );
   });
 
   it('uploads, fetches, generates presigned URL, and deletes S3 objects', async () => {
     const testKey = 'test-org/assets/test-1/original.svg';
-    const svgContent = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="40" fill="gold"/></svg>';
+    const svgContent =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><circle cx="50" cy="50" r="40" fill="gold"/></svg>';
 
     // 1. Put
     await putObject(testKey, svgContent, 'image/svg+xml');

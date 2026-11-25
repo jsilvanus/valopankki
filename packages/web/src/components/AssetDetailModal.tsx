@@ -1,18 +1,6 @@
 import React, { useState } from 'react';
 import type { Asset } from '../types.js';
-import {
-  X,
-  Download,
-  Copy,
-  Trash2,
-  Check,
-  Sparkles,
-  ExternalLink,
-  Layers,
-  Palette,
-  Info,
-  Calendar,
-} from 'lucide-react';
+import { X, Download, Copy, Trash2, Check, Sparkles, Palette, Info } from 'lucide-react';
 
 interface AssetDetailModalProps {
   asset: Asset;
@@ -32,8 +20,6 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copiedCanva, setCopiedCanva] = useState(false);
-
-  const canvaEndpointUrl = `${window.location.origin}/api/canva/v1/assets/${asset.id}`;
 
   const handleCopyCanva = () => {
     onCopyText(asset.id, 'Asset ID');
@@ -87,13 +73,22 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
 
               {/* Description */}
               {asset.description && (
-                <p style={{ marginTop: '1rem', fontSize: '0.9rem', color: 'var(--color-text-secondary)', lineHeight: 1.5 }}>
+                <p
+                  style={{
+                    marginTop: '1rem',
+                    fontSize: '0.9rem',
+                    color: 'var(--color-text-secondary)',
+                    lineHeight: 1.5,
+                  }}
+                >
                   {asset.description}
                 </p>
               )}
 
               {/* Tags */}
-              <div style={{ marginTop: '0.75rem', display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+              <div
+                style={{ marginTop: '0.75rem', display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}
+              >
                 {asset.tags.map((t) => (
                   <span key={t} className="tag-pill">
                     #{t}
@@ -165,7 +160,9 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <div className="meta-kv-row">
                     <span className="meta-kv-label">Resoluutio</span>
                     <span className="meta-kv-value">
-                      {asset.width && asset.height ? `${asset.width} × ${asset.height} px` : 'Skaalautuva vektori'}
+                      {asset.width && asset.height
+                        ? `${asset.width} × ${asset.height} px`
+                        : 'Skaalautuva vektori'}
                     </span>
                   </div>
                   <div className="meta-kv-row">
@@ -184,7 +181,9 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   </div>
                   <div className="meta-kv-row">
                     <span className="meta-kv-label">Brändiasetti</span>
-                    <span className="meta-kv-value">{asset.isBrandAsset ? 'Kyllä (Virallinen)' : 'Ei'}</span>
+                    <span className="meta-kv-value">
+                      {asset.isBrandAsset ? 'Kyllä (Virallinen)' : 'Ei'}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -253,7 +252,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
               </div>
 
               {/* Delete button */}
-              <div style={{ marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid var(--color-border)' }}>
+              <div
+                style={{
+                  marginTop: 'auto',
+                  paddingTop: '1rem',
+                  borderTop: '1px solid var(--color-border)',
+                }}
+              >
                 {confirmDelete ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                     <span style={{ fontSize: '0.8rem', color: '#dc2626', fontWeight: 600 }}>

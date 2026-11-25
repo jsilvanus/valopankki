@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { Asset, FilterCategory } from '../types.js';
-import { Search, X, Image as ImageIcon, Sparkles, Filter, Layers } from 'lucide-react';
+import { Search, X, Image as ImageIcon, Sparkles, Filter } from 'lucide-react';
 
 interface MediaLibraryViewProps {
   assets: Asset[];
@@ -21,7 +21,12 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
     // 1. Format / category filter
     if (activeFilter === 'svg' && asset.format !== 'svg') return false;
     if (activeFilter === 'png' && asset.format !== 'png') return false;
-    if (activeFilter === 'photo' && asset.kind !== 'photo' && !['jpeg', 'webp'].includes(asset.format)) return false;
+    if (
+      activeFilter === 'photo' &&
+      asset.kind !== 'photo' &&
+      !['jpeg', 'webp'].includes(asset.format)
+    )
+      return false;
     if (activeFilter === 'symbol' && asset.kind !== 'symbol') return false;
 
     // 2. Search query filter (title, description, tags)
@@ -41,14 +46,25 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
       <div className="section-header">
         <h2>Seurakunnan mediakirjasto</h2>
         <p>
-          Selaa, etsi ja lataa hyväksyttyjä kuvia, grafiikoita ja Canvan valmiita aineistoja ({assets.length} kohdetta).
+          Selaa, etsi ja lataa hyväksyttyjä kuvia, grafiikoita ja Canvan valmiita aineistoja (
+          {assets.length} kohdetta).
         </p>
       </div>
 
       {/* Controls: Filter chips and Live Search */}
       <div className="library-controls">
         <div className="filter-chips-row">
-          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--color-text-muted)', marginRight: '0.25rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+          <span
+            style={{
+              fontSize: '0.8rem',
+              fontWeight: 600,
+              color: 'var(--color-text-muted)',
+              marginRight: '0.25rem',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '0.25rem',
+            }}
+          >
             <Filter size={14} /> Suodata:
           </span>
 
@@ -139,7 +155,10 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
               <div className="media-card-thumb">
                 <span className="card-badge-top-left">{asset.format}</span>
                 {asset.isBrandAsset && (
-                  <span className="card-badge-top-right" title="Virallinen seurakunnan brändiasetti">
+                  <span
+                    className="card-badge-top-right"
+                    title="Virallinen seurakunnan brändiasetti"
+                  >
                     <Sparkles size={11} style={{ display: 'inline', marginRight: '2px' }} /> Brändi
                   </span>
                 )}
@@ -150,7 +169,9 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                 <h4 className="media-card-title">{asset.title}</h4>
                 <div className="media-card-meta">
                   <span>
-                    {asset.width && asset.height ? `${asset.width} × ${asset.height} px` : asset.aspectRatio || 'Vektori'}
+                    {asset.width && asset.height
+                      ? `${asset.width} × ${asset.height} px`
+                      : asset.aspectRatio || 'Vektori'}
                   </span>
                   <span>•</span>
                   <span>{Math.round(Number(asset.fileSizeBytes || 0) / 1024)} KB</span>

@@ -10,13 +10,10 @@ export const prisma = new PrismaClient();
 export async function withTenant<T>(
   orgId: string,
   fn: (tx: PrismaClient) => Promise<T>,
-  client: PrismaClient = prisma
+  client: PrismaClient = prisma,
 ): Promise<T> {
   return await client.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe(
-      `SELECT set_config('app.current_org_id', $1, true)`,
-      orgId
-    );
+    await tx.$executeRawUnsafe(`SELECT set_config('app.current_org_id', $1, true)`, orgId);
     return await fn(tx as unknown as PrismaClient);
   });
 }

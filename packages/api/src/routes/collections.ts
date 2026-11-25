@@ -28,7 +28,7 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
           assetCount: c._count.assets,
         }));
       });
-    }
+    },
   );
 
   // POST create collection
@@ -64,7 +64,7 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
           },
         });
       });
-    }
+    },
   );
 
   // POST add asset to collection
@@ -104,6 +104,6 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
           update: {},
         });
       });
-    }
+    },
   );
 };

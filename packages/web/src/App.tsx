@@ -166,7 +166,7 @@ export function App() {
       {isUploadOpen && (
         <UploadModal
           onClose={() => setIsUploadOpen(false)}
-          onUploadSuccess={(newAsset) => {
+          onUploadSuccess={() => {
             // Asset is added in handleUploadSubmit
           }}
           onUploadSubmit={handleUploadSubmit}

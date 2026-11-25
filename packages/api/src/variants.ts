@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { prisma, withTenant } from './db.js';
+import { withTenant } from './db.js';
 import { getObjectBuffer, putObject, buildVariantKey } from './storage.js';
 
 export interface VariantDefinition {
@@ -19,7 +19,10 @@ export const CANONICAL_VARIANTS: readonly VariantDefinition[] = [
 ];
 
 export function rgbToHex(r: number, g: number, b: number): string {
-  const toHex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, '0');
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, '0');
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
 }
 
@@ -40,7 +43,7 @@ export interface ProcessedAssetResult {
  */
 export async function processAssetVariants(
   orgId: string,
-  assetId: string
+  assetId: string,
 ): Promise<ProcessedAssetResult> {
   return await withTenant(orgId, async (tx) => {
     const asset = await tx.asset.findUnique({
@@ -60,10 +63,11 @@ export async function processAssetVariants(
 
     const origWidth = metadata.width || null;
     const origHeight = metadata.height || null;
-    const aspectRatio = origWidth && origHeight ? Math.round((origWidth / origHeight) * 100) / 100 : null;
+    const aspectRatio =
+      origWidth && origHeight ? Math.round((origWidth / origHeight) * 100) / 100 : null;
 
     // Dominant color extraction
-    let dominantColors: string[] = [];
+    const dominantColors: string[] = [];
     try {
       const stats = await image.stats();
       if (stats.dominant) {
@@ -115,7 +119,10 @@ export async function processAssetVariants(
             s3Key: variantKey,
             format: 'webp',
             width: outMeta.width || v.width,
-            height: outMeta.height || v.height || (outMeta.width ? Math.round(outMeta.width / (aspectRatio || 1)) : 320),
+            height:
+              outMeta.height ||
+              v.height ||
+              (outMeta.width ? Math.round(outMeta.width / (aspectRatio || 1)) : 320),
             fileSizeBytes: BigInt(outBuffer.length),
           },
           update: {
