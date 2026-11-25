@@ -2,19 +2,20 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { prisma } from './db.js';
 
-export type RightsLevel = 'viewer' | 'uploader' | 'editor' | 'admin';
+export type RightsLevel = 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
 
 const RIGHTS_LEVEL_RANK: Record<RightsLevel, number> = {
   viewer: 1,
-  uploader: 2,
-  editor: 3,
-  admin: 4,
+  user: 2,
+  uploader: 3,
+  editor: 4,
+  admin: 5,
 };
 
 export interface ValopankkiRight {
   parish: string | null; // e.g. 'riihimaki', or null for universal
   collection: string;    // e.g. 'brand', 'general', 'all'
-  level: RightsLevel;    // 'viewer' | 'uploader' | 'editor' | 'admin'
+  level: RightsLevel;    // 'viewer' | 'user' | 'uploader' | 'editor' | 'admin'
 }
 
 export interface AuthContext {
@@ -44,7 +45,7 @@ declare module 'fastify' {
  */
 export function parseValopankkiGroup(group: string): ValopankkiRight | null {
   const trimmed = group.trim();
-  const pattern = /^(?:parish\/([a-zA-Z0-9_-]+)\/)?valopankki-([a-zA-Z0-9_-]+)-(viewer|uploader|editor|admin)$/;
+  const pattern = /^(?:parish\/([a-zA-Z0-9_-]+)\/)?valopankki-([a-zA-Z0-9_-]+)-(viewer|user|uploader|editor|admin)$/;
   const match = pattern.exec(trimmed);
   if (!match) return null;
 

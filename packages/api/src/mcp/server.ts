@@ -21,9 +21,10 @@ type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
 export const RIGHTS_LEVEL_RANK: Record<RightsLevel, number> = {
   viewer: 1,
-  uploader: 2,
-  editor: 3,
-  admin: 4,
+  user: 2,
+  uploader: 3,
+  editor: 4,
+  admin: 5,
 };
 
 export interface ValopankkiMcpOptions {
@@ -248,7 +249,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'valopankki_search_assets',
     {
       description:
-        '[Requires: viewer] Search and filter media library assets by keyword query, collection, file type, or tags.',
+        '[Requires: viewer] Search and browse media library assets by keyword query, collection, file type, or tags. Note: viewer rights are for browsing previews only; using assets or downloading full masters requires user rights or higher.',
       inputSchema: {
         query: z.string().optional().describe('Keyword query matching title, description or tags'),
         collection_id: z.string().optional().describe('Filter by collection ID or name'),
@@ -349,7 +350,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'valopankki_get_brand_kit',
     {
       description:
-        '[Requires: viewer] Retrieve official parish brand kit including color hex codes, font typography, and official logos.',
+        '[Requires: viewer] Retrieve official parish brand kit including color hex codes, font typography, and official logos. (Browsing only for viewer).',
       inputSchema: {},
     },
     async (_args, extra) => {
@@ -381,7 +382,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
               id: l.id,
               title: l.title,
               format: l.format,
-              downloadUrl: `${publicUrl}/api/v1/assets/${l.id}/download-start?variant=original`,
+              downloadUrl: `${publicUrl}/api/v1/assets/${l.id}/download-start?variant=thumb_320`,
             })),
           };
         });
@@ -393,13 +394,13 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     }
   );
 
-  // 3. valopankki_get_asset_download_url [Requires: viewer]
-  // MANDATORY: Automatically logs to AssetUsageLog
+  // 3. valopankki_get_asset_download_url [Requires: viewer/user]
+  // MANDATORY: Automatically logs to AssetUsageLog. Viewer is restricted to smaller preview versions (thumb_320)
   server.registerTool(
     'valopankki_get_asset_download_url',
     {
       description:
-        '[Requires: viewer] Issue a 1-hour presigned S3 download URL for an asset variant (original, thumb_320, preview_1080p, landscape_16_9, portrait_9_16, square_1_1). Automatically records usage log.',
+        '[Requires: viewer/user] Issue a 1-hour presigned S3 download URL for an asset variant. Note: \'viewer\' rights are for browsing only and restricted to smaller preview versions (thumb_320); \'user\' rights or higher can download all sizes including original full-resolution master. Automatically records usage log.',
       inputSchema: {
         asset_id: z.string().describe('Canonical UUID of the asset'),
         variant: z
@@ -419,9 +420,17 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       const auth = checkToolAuth(extra, 'viewer', options);
       if ('error' in auth) return auth.error;
 
-      try {
-        const variantType = args.variant || 'preview_1080p';
+      const variantType = args.variant || 'preview_1080p';
+      const callerRank = RIGHTS_LEVEL_RANK[auth.rightsLevel] || 1;
 
+      // Restrict viewer to smaller px versions (thumb_320) only:
+      if (callerRank < RIGHTS_LEVEL_RANK.user && variantType !== 'thumb_320') {
+        return errorResult(
+          `Restricted: 'viewer' rights are for browsing only and may only download smaller preview variants (thumb_320). Downloading '${variantType}' or original masters requires 'user' rights or higher.`
+        );
+      }
+
+      try {
         const data = await withTenant(auth.orgId, async (tx) => {
           const asset = await tx.asset.findUnique({
             where: { id: args.asset_id },
@@ -480,84 +489,86 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     }
   );
 
-  // 4. valopankki_use_asset [Requires: viewer]
-  // Explicit AI insertion tool recording purpose and target platform
-  server.registerTool(
-    'valopankki_use_asset',
-    {
-      description:
-        '[Requires: viewer] Request asset for insertion/publication in an AI workflow or creative design tool, logging explicit usage details.',
-      inputSchema: {
-        asset_id: z.string().describe('Canonical UUID of the asset to use'),
-        variant: z
-          .enum(['original', 'thumb_320', 'preview_1080p', 'landscape_16_9', 'portrait_9_16', 'square_1_1'])
-          .default('original')
-          .optional()
-          .describe('Variant requested (default: original master)'),
-        agent_name: z.string().describe('Name or identifier of the AI agent calling this tool'),
-        purpose: z.string().describe('Detailed context or design title where asset is used'),
-        target_platform: z
-          .string()
-          .default('mcp-agent')
-          .optional()
-          .describe('Target platform (e.g. Canva, Instagram, Website, Print)'),
+  // 4. valopankki_use_asset [Requires: user]
+  // Explicit AI insertion tool recording purpose and target platform (Requires user rights, not allowed for viewer)
+  if (userRank >= RIGHTS_LEVEL_RANK.user) {
+    server.registerTool(
+      'valopankki_use_asset',
+      {
+        description:
+          '[Requires: user] Request asset for insertion/publication in an AI workflow or creative design tool, logging explicit usage details. Requires \'user\' rights or higher (not allowed for browsing-only viewer).',
+        inputSchema: {
+          asset_id: z.string().describe('Canonical UUID of the asset to use'),
+          variant: z
+            .enum(['original', 'thumb_320', 'preview_1080p', 'landscape_16_9', 'portrait_9_16', 'square_1_1'])
+            .default('original')
+            .optional()
+            .describe('Variant requested (default: original master)'),
+          agent_name: z.string().describe('Name or identifier of the AI agent calling this tool'),
+          purpose: z.string().describe('Detailed context or design title where asset is used'),
+          target_platform: z
+            .string()
+            .default('mcp-agent')
+            .optional()
+            .describe('Target platform (e.g. Canva, Instagram, Website, Print)'),
+        },
       },
-    },
-    async (args, extra) => {
-      const auth = checkToolAuth(extra, 'viewer', options);
-      if ('error' in auth) return auth.error;
+      async (args, extra) => {
+        const auth = checkToolAuth(extra, 'user', options);
+        if ('error' in auth) return auth.error;
 
-      try {
-        const variantType = args.variant || 'original';
+        try {
+          const variantType = args.variant || 'original';
 
-        const data = await withTenant(auth.orgId, async (tx) => {
-          const asset = await tx.asset.findUnique({
-            where: { id: args.asset_id },
-            include: { variants: true },
+          const data = await withTenant(auth.orgId, async (tx) => {
+            const asset = await tx.asset.findUnique({
+              where: { id: args.asset_id },
+              include: { variants: true },
+            });
+
+            if (!asset || asset.status === 'withdrawn') {
+              throw new Error(`Asset not found or withdrawn: ${args.asset_id}`);
+            }
+
+            let s3Key = asset.s3OriginalKey;
+            if (variantType !== 'original') {
+              const v = asset.variants.find((item) => item.variantType === variantType);
+              if (v) s3Key = v.s3Key;
+            }
+
+            // Record immutable usage log
+            const log = await tx.assetUsageLog.create({
+              data: {
+                orgId: auth.orgId,
+                assetId: asset.id,
+                userId: auth.userId,
+                channel: 'mcp',
+                canvaDesignTitle: `[${args.agent_name} -> ${args.target_platform || 'mcp-agent'}] ${args.purpose}`,
+              },
+            });
+
+            const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
+
+            return {
+              usageLogId: log.id,
+              asset: {
+                id: asset.id,
+                title: asset.title,
+                format: asset.format,
+                variant: variantType,
+                downloadUrl,
+              },
+              recordedAt: log.timestamp.toISOString(),
+            };
           });
 
-          if (!asset || asset.status === 'withdrawn') {
-            throw new Error(`Asset not found or withdrawn: ${args.asset_id}`);
-          }
-
-          let s3Key = asset.s3OriginalKey;
-          if (variantType !== 'original') {
-            const v = asset.variants.find((item) => item.variantType === variantType);
-            if (v) s3Key = v.s3Key;
-          }
-
-          // Record immutable usage log
-          const log = await tx.assetUsageLog.create({
-            data: {
-              orgId: auth.orgId,
-              assetId: asset.id,
-              userId: auth.userId,
-              channel: 'mcp',
-              canvaDesignTitle: `[${args.agent_name} -> ${args.target_platform || 'mcp-agent'}] ${args.purpose}`,
-            },
-          });
-
-          const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
-
-          return {
-            usageLogId: log.id,
-            asset: {
-              id: asset.id,
-              title: asset.title,
-              format: asset.format,
-              variant: variantType,
-              downloadUrl,
-            },
-            recordedAt: log.timestamp.toISOString(),
-          };
-        });
-
-        return result(data);
-      } catch (err) {
-        return errorResult(err instanceof Error ? err.message : String(err));
+          return result(data);
+        } catch (err) {
+          return errorResult(err instanceof Error ? err.message : String(err));
+        }
       }
-    }
-  );
+    );
+  }
 
   // 5. valopankki_list_recent_usage [Requires: viewer]
   server.registerTool(

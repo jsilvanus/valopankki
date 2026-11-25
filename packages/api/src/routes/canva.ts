@@ -298,6 +298,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   app.post(
     '/assets/:id/use',
     {
+      preHandler: [requireAuth('all', 'user')],
       schema: {
         description: 'Records asset usage in Canva and returns download URL for insertion',
         tags: ['Canva API'],

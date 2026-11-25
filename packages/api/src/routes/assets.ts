@@ -272,6 +272,17 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const variantType = q.variant || 'original';
       const shouldRedirect = q.redirect !== false && q.redirect !== 'false';
 
+      // Restrict viewer to smaller browsing versions (thumb_320)
+      if (variantType !== 'thumb_320' && !auth.canAccess('all', 'user')) {
+        return reply.status(403).send({
+          statusCode: 403,
+          error: 'Forbidden',
+          message:
+            "Restricted: 'viewer' rights are for browsing only and may only download smaller preview variants (thumb_320). Downloading original masters or production sizes requires 'user' rights or higher.",
+          code: 'INSUFFICIENT_RIGHTS',
+        });
+      }
+
       return await withTenant(auth.orgId, async (tx) => {
         const asset = await tx.asset.findUnique({
           where: { id },

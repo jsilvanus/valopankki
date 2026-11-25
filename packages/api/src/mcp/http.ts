@@ -83,6 +83,8 @@ export async function mountMcpHttp(app: FastifyInstance, options: McpHttpOptions
       rightsLevel = 'editor';
     } else if (evaluateAccess(parsedRights, parishSlug, 'all', 'uploader')) {
       rightsLevel = 'uploader';
+    } else if (evaluateAccess(parsedRights, parishSlug, 'all', 'user')) {
+      rightsLevel = 'user';
     } else if (evaluateAccess(parsedRights, parishSlug, 'all', 'viewer')) {
       rightsLevel = 'viewer';
     }

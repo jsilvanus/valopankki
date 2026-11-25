@@ -11,6 +11,13 @@ describe('Tunnus OIDC Authentication & Rights Management', () => {
       level: 'viewer',
     });
 
+    const gUser = parseValopankkiGroup('parish/riihimaki/valopankki-all-user');
+    expect(gUser).toEqual({
+      parish: 'riihimaki',
+      collection: 'all',
+      level: 'user',
+    });
+
     const g2 = parseValopankkiGroup('parish/helsinki/valopankki-all-admin');
     expect(g2).toEqual({
       parish: 'helsinki',
@@ -44,7 +51,14 @@ describe('Tunnus OIDC Authentication & Rights Management', () => {
 
     // Photos has viewer only
     expect(evaluateAccess(rights, 'riihimaki', 'photos', 'viewer')).toBe(true);
+    expect(evaluateAccess(rights, 'riihimaki', 'photos', 'user')).toBe(false);
     expect(evaluateAccess(rights, 'riihimaki', 'photos', 'editor')).toBe(false);
+
+    // User rank test
+    const userRights = [{ parish: 'riihimaki', collection: 'graphics', level: 'user' as const }];
+    expect(evaluateAccess(userRights, 'riihimaki', 'graphics', 'viewer')).toBe(true);
+    expect(evaluateAccess(userRights, 'riihimaki', 'graphics', 'user')).toBe(true);
+    expect(evaluateAccess(userRights, 'riihimaki', 'graphics', 'uploader')).toBe(false);
 
     // Parish mismatch fails
     expect(evaluateAccess(rights, 'tampere', 'brand', 'viewer')).toBe(false);

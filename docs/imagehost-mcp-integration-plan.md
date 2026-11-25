@@ -77,7 +77,8 @@ The MCP middleware resolves:
    - `admin`: Full management, brand kit mutations, asset purge, user rights.
    - `editor`: Upload, tag editing, metadata changes, collections creation.
    - `uploader`: Asset upload, variant generation, read assets.
-   - `viewer`: Read brand kit, search assets, request presigned download URLs, record usage.
+   - `user`: Download full-resolution original masters, use assets in creative workflows (`valopankki_use_asset`), record insertions.
+   - `viewer`: **Browsing only**: Read brand kit, search assets, retrieve smaller preview variants (`thumb_320`). Restriced from using assets or downloading full masters.
 
 ### 3.2 Row-Level Security (RLS)
 All MCP tool executions run within the tenant isolation wrapper:
@@ -91,14 +92,14 @@ This guarantees that an AI agent authenticated for Parish A can never observe or
 
 ### 3.3 Role-Based Tool Authorization Matrix (RBAC)
 
-MCP tools are strictly gated by the caller's evaluated rights level. Tools are mapped into four permission tiers following the hierarchy `admin > editor > uploader > viewer`:
+MCP tools are strictly gated by the caller's evaluated rights level. Tools are mapped into five permission tiers following the hierarchy `admin > editor > uploader > user > viewer`:
 
-| Tool Name | Required Minimum Rights | Purpose |
+| Tool Name | Required Minimum Rights | Purpose & Permission Behavior |
 | :--- | :--- | :--- |
-| `valopankki_search_assets` | `viewer` | Search & query assets across authorized collections |
-| `valopankki_get_brand_kit` | `viewer` | Read official brand colors, fonts, guidelines, and logos |
-| `valopankki_get_asset_download_url` | `viewer` | Issue 1-hour presigned S3 download URL (**creates audit usage log**) |
-| `valopankki_use_asset` | `viewer` | Request high-res asset with explicit purpose & logging |
+| `valopankki_search_assets` | `viewer` | Search & query assets across authorized collections (browsing preview only) |
+| `valopankki_get_brand_kit` | `viewer` | Read official brand colors, fonts, guidelines, and logos (browsing preview only) |
+| `valopankki_get_asset_download_url` | `viewer` / `user` | Issue 1-hr presigned S3 URL. **'viewer' is restricted to smaller preview versions (`thumb_320`); 'user' can download all sizes including original full masters.** (Records usage log). |
+| `valopankki_use_asset` | `user` | Request asset for insertion/publication with explicit logging (**restricted from viewer**) |
 | `valopankki_list_recent_usage` | `viewer` | Audit asset usage log history |
 | `valopankki_upload_asset` | `uploader` | Upload new image/SVG assets and trigger variant pipeline |
 | `valopankki_tag_asset` | `editor` | Add or remove tags, modify asset descriptions |

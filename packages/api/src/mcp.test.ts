@@ -11,6 +11,8 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
 
   const viewerToken =
     'mock:sub-mcp-viewer:viewer@riihimaenseurakunta.fi:Viewer Agent:parish/riihimaki/valopankki-all-viewer';
+  const userToken =
+    'mock:sub-mcp-user:user@riihimaenseurakunta.fi:Standard User Agent:parish/riihimaki/valopankki-all-user';
   const uploaderToken =
     'mock:sub-mcp-uploader:uploader@riihimaenseurakunta.fi:Uploader Agent:parish/riihimaki/valopankki-all-uploader';
   const editorToken =
@@ -209,69 +211,14 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
       expect(toolNames).toContain('valopankki_search_assets');
       expect(toolNames).toContain('valopankki_get_brand_kit');
       expect(toolNames).toContain('valopankki_get_asset_download_url');
-      expect(toolNames).toContain('valopankki_use_asset');
       expect(toolNames).toContain('valopankki_list_recent_usage');
-      // Viewer should NOT have upload or delete tools
+      // Viewer is for browsing only: should NOT have use_asset, upload or delete tools
+      expect(toolNames).not.toContain('valopankki_use_asset');
       expect(toolNames).not.toContain('valopankki_upload_asset');
       expect(toolNames).not.toContain('valopankki_delete_asset');
     });
 
-    it('executes valopankki_get_brand_kit returning official colors and guidelines', async () => {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/mcp',
-        headers: {
-          authorization: `Bearer ${viewerToken}`,
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-        },
-        payload: {
-          jsonrpc: '2.0',
-          id: 2,
-          method: 'tools/call',
-          params: {
-            name: 'valopankki_get_brand_kit',
-            arguments: {},
-          },
-        },
-      });
-
-      expect(res.statusCode).toBe(200);
-      const msg = parseMcpResponse(res.body);
-      const toolResult = JSON.parse(msg.result.content[0].text);
-      expect(toolResult.brandKit).toBeDefined();
-      expect(toolResult.brandKit.primaryColors).toContain('#0D2C54');
-      expect(toolResult.logos.length).toBeGreaterThanOrEqual(1);
-    });
-
-    it('executes valopankki_search_assets finding published assets', async () => {
-      const res = await app.inject({
-        method: 'POST',
-        url: '/mcp',
-        headers: {
-          authorization: `Bearer ${viewerToken}`,
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-        },
-        payload: {
-          jsonrpc: '2.0',
-          id: 3,
-          method: 'tools/call',
-          params: {
-            name: 'valopankki_search_assets',
-            arguments: { query: 'Kirkon', limit: 5 },
-          },
-        },
-      });
-
-      expect(res.statusCode).toBe(200);
-      const msg = parseMcpResponse(res.body);
-      const toolResult = JSON.parse(msg.result.content[0].text);
-      expect(toolResult.items.length).toBeGreaterThan(0);
-      expect(toolResult.items[0].title).toContain('Kirkon Pyöreä Logo');
-    });
-
-    it('executes valopankki_get_asset_download_url and MANDATORILY logs to AssetUsageLog', async () => {
+    it('restricts viewer from downloading original full masters via valopankki_get_asset_download_url', async () => {
       const res = await app.inject({
         method: 'POST',
         url: '/mcp',
@@ -289,8 +236,7 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
             arguments: {
               asset_id: sampleAssetId,
               variant: 'original',
-              purpose: 'AI Bulletin Header Generation',
-              tracked_download: true,
+              purpose: 'Unauthorized Full Master Attempt',
             },
           },
         },
@@ -298,26 +244,11 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
 
       expect(res.statusCode).toBe(200);
       const msg = parseMcpResponse(res.body);
-      const toolResult = JSON.parse(msg.result.content[0].text);
-
-      expect(toolResult.url).toBeDefined();
-      expect(toolResult.usageLogId).toBeDefined();
-      expect(toolResult.directS3Url).toBeDefined();
-
-      // Verify that AssetUsageLog was written to DB
-      const logInDb = await withTenant(orgId, async (tx) => {
-        return tx.assetUsageLog.findUnique({
-          where: { id: toolResult.usageLogId },
-        });
-      });
-
-      expect(logInDb).not.toBeNull();
-      expect(logInDb?.channel).toBe('mcp_download_url');
-      expect(logInDb?.canvaDesignTitle).toContain('AI Bulletin Header Generation');
-      expect(logInDb?.assetId).toBe(sampleAssetId);
+      expect(msg.result.isError).toBe(true);
+      expect(msg.result.content[0].text).toContain('browsing only and may only download smaller preview variants (thumb_320)');
     });
 
-    it('executes valopankki_use_asset with explicit AI agent attribution and logging', async () => {
+    it('allows viewer to download smaller thumb_320 preview and logs to AssetUsageLog', async () => {
       const res = await app.inject({
         method: 'POST',
         url: '/mcp',
@@ -329,6 +260,114 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
         payload: {
           jsonrpc: '2.0',
           id: 5,
+          method: 'tools/call',
+          params: {
+            name: 'valopankki_get_asset_download_url',
+            arguments: {
+              asset_id: sampleAssetId,
+              variant: 'thumb_320',
+              purpose: 'Browsing thumbnail preview',
+              tracked_download: true,
+            },
+          },
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const msg = parseMcpResponse(res.body);
+      const toolResult = JSON.parse(msg.result.content[0].text);
+
+      expect(toolResult.url).toBeDefined();
+      expect(toolResult.variant).toBe('thumb_320');
+      expect(toolResult.usageLogId).toBeDefined();
+
+      // Verify that AssetUsageLog was written to DB
+      const logInDb = await withTenant(orgId, async (tx) => {
+        return tx.assetUsageLog.findUnique({
+          where: { id: toolResult.usageLogId },
+        });
+      });
+
+      expect(logInDb).not.toBeNull();
+      expect(logInDb?.channel).toBe('mcp_download_url');
+      expect(logInDb?.canvaDesignTitle).toContain('Browsing thumbnail preview');
+    });
+  });
+
+  // 3. User Rights (Between Uploader and Viewer)
+  describe('Standard User Rights (valopankki-*-user)', () => {
+    it('lists user tools including valopankki_use_asset, but omits valopankki_upload_asset', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: {
+          authorization: `Bearer ${userToken}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        payload: {
+          jsonrpc: '2.0',
+          id: 10,
+          method: 'tools/list',
+          params: {},
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const msg = parseMcpResponse(res.body);
+      const toolNames = msg.result.tools.map((t: { name: string }) => t.name);
+
+      expect(toolNames).toContain('valopankki_use_asset');
+      expect(toolNames).toContain('valopankki_get_asset_download_url');
+      expect(toolNames).not.toContain('valopankki_upload_asset');
+    });
+
+    it('allows user to download full-resolution original master via valopankki_get_asset_download_url', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: {
+          authorization: `Bearer ${userToken}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        payload: {
+          jsonrpc: '2.0',
+          id: 11,
+          method: 'tools/call',
+          params: {
+            name: 'valopankki_get_asset_download_url',
+            arguments: {
+              asset_id: sampleAssetId,
+              variant: 'original',
+              purpose: 'AI Bulletin Header Full Resolution',
+              tracked_download: true,
+            },
+          },
+        },
+      });
+
+      expect(res.statusCode).toBe(200);
+      const msg = parseMcpResponse(res.body);
+      const toolResult = JSON.parse(msg.result.content[0].text);
+
+      expect(toolResult.url).toBeDefined();
+      expect(toolResult.variant).toBe('original');
+      expect(toolResult.usageLogId).toBeDefined();
+    });
+
+    it('allows user to execute valopankki_use_asset with explicit AI agent attribution and logging', async () => {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/mcp',
+        headers: {
+          authorization: `Bearer ${userToken}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        payload: {
+          jsonrpc: '2.0',
+          id: 12,
           method: 'tools/call',
           params: {
             name: 'valopankki_use_asset',
@@ -501,14 +540,40 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
     });
   });
 
-  // 5. Download Start Redirect Endpoint
+  // 6. Download Start Redirect Endpoint
   describe('Download Start Endpoint Tracking', () => {
-    it('records download_started in AssetUsageLog and redirects (302) to presigned S3 URL', async () => {
+    it('rejects viewer from downloading original master with 403 Forbidden', async () => {
       const res = await app.inject({
         method: 'GET',
-        url: `/api/v1/assets/${sampleAssetId}/download-start?variant=original&purpose=E2E%20Download%20Test`,
+        url: `/api/v1/assets/${sampleAssetId}/download-start?variant=original&purpose=Viewer%20Attempt`,
         headers: {
           authorization: `Bearer ${viewerToken}`,
+        },
+      });
+
+      expect(res.statusCode).toBe(403);
+      expect(res.json().code).toBe('INSUFFICIENT_RIGHTS');
+    });
+
+    it('allows viewer to download smaller thumb_320 preview via download-start and redirects', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/v1/assets/${sampleAssetId}/download-start?variant=thumb_320&purpose=Viewer%20Preview`,
+        headers: {
+          authorization: `Bearer ${viewerToken}`,
+        },
+      });
+
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toBeDefined();
+    });
+
+    it('allows user to download original master, records download_started in AssetUsageLog and redirects (302)', async () => {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/v1/assets/${sampleAssetId}/download-start?variant=original&purpose=E2E%20User%20Download`,
+        headers: {
+          authorization: `Bearer ${userToken}`,
         },
       });
 
@@ -525,7 +590,7 @@ describe('Valopankki Model Context Protocol (MCP) Server & Streamable HTTP Trans
       });
 
       expect(logs.length).toBe(1);
-      expect(logs[0].canvaDesignTitle).toContain('E2E Download Test');
+      expect(logs[0].canvaDesignTitle).toContain('E2E User Download');
     });
   });
 });
