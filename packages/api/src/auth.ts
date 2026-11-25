@@ -1,0 +1,225 @@
+import type { FastifyRequest, FastifyReply } from 'fastify';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { prisma } from './db.js';
+
+export type RightsLevel = 'viewer' | 'uploader' | 'editor' | 'admin';
+
+const RIGHTS_LEVEL_RANK: Record<RightsLevel, number> = {
+  viewer: 1,
+  uploader: 2,
+  editor: 3,
+  admin: 4,
+};
+
+export interface ValopankkiRight {
+  parish: string | null; // e.g. 'riihimaki', or null for universal
+  collection: string;    // e.g. 'brand', 'general', 'all'
+  level: RightsLevel;    // 'viewer' | 'uploader' | 'editor' | 'admin'
+}
+
+export interface AuthContext {
+  userId: string;
+  sub: string;
+  email: string;
+  name: string;
+  parishSlug: string;
+  orgId: string;
+  rights: ValopankkiRight[];
+  canAccess(collection: string, requiredLevel: RightsLevel): boolean;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    auth?: AuthContext;
+  }
+}
+
+/**
+ * Parses groups from Tunnus OIDC claim.
+ * Syntax: `[parish/<parish-slug>/]valopankki-<collection>-<rightslevel>`
+ * Examples:
+ *   - "parish/riihimaki/valopankki-brand-viewer"
+ *   - "parish/riihimaki/valopankki-all-admin"
+ *   - "valopankki-brand-editor"
+ */
+export function parseValopankkiGroup(group: string): ValopankkiRight | null {
+  const trimmed = group.trim();
+  const pattern = /^(?:parish\/([a-zA-Z0-9_-]+)\/)?valopankki-([a-zA-Z0-9_-]+)-(viewer|uploader|editor|admin)$/;
+  const match = pattern.exec(trimmed);
+  if (!match) return null;
+
+  return {
+    parish: match[1] || null,
+    collection: match[2],
+    level: match[3] as RightsLevel,
+  };
+}
+
+export function evaluateAccess(
+  rights: ValopankkiRight[],
+  parishSlug: string,
+  targetCollection: string,
+  requiredLevel: RightsLevel
+): boolean {
+  const reqRank = RIGHTS_LEVEL_RANK[requiredLevel];
+
+  for (const r of rights) {
+    // If scoped to a specific parish, it must match the active parish
+    if (r.parish && r.parish.toLowerCase() !== parishSlug.toLowerCase()) {
+      continue;
+    }
+
+    // Collection match: 'all' covers all collections, otherwise exact match
+    const collectionMatches = r.collection === 'all' || r.collection.toLowerCase() === targetCollection.toLowerCase();
+    if (!collectionMatches) continue;
+
+    // Check level rank
+    if (RIGHTS_LEVEL_RANK[r.level] >= reqRank) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+let jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null;
+
+function getJwks(issuer: string) {
+  if (!jwksCache) {
+    const jwksUrl = new URL(`${issuer.replace(/\/+$/, '')}/.well-known/jwks.json`);
+    jwksCache = createRemoteJWKSet(jwksUrl);
+  }
+  return jwksCache;
+}
+
+export interface VerifyTokenOptions {
+  issuer?: string;
+  audience?: string;
+}
+
+/**
+ * Verifies Bearer token.
+ * Supports:
+ * 1. Standard OIDC JWT from Tunnus (verified with JWKS)
+ * 2. Mock dev/test tokens in the form `mock:<sub/email>:<parishSlug>:<comma-separated-groups>`
+ */
+export async function verifyTunnusToken(
+  token: string,
+  options: VerifyTokenOptions = {}
+): Promise<{ sub: string; email: string; name: string; groups: string[] }> {
+  // Test/development mock token support
+  if (token.startsWith('mock:')) {
+    const parts = token.slice(5).split(':');
+    const sub = parts[0] || 'mock-user-1';
+    const email = parts[1] || `${sub}@riihimaenseurakunta.fi`;
+    const name = parts[2] || 'Test User';
+    const groups = parts[3] ? parts[3].split(',') : ['parish/riihimaki/valopankki-all-admin'];
+    return { sub, email, name, groups };
+  }
+
+  const issuer = options.issuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
+  const jwks = getJwks(issuer);
+
+  const { payload } = await jwtVerify(token, jwks, {
+    issuer,
+    audience: options.audience || process.env.OIDC_CLIENT_ID || 'valopankki',
+  });
+
+  const sub = String(payload.sub || '');
+  const email = String(payload.email || '');
+  const name = String(payload.name || payload.email || 'Käyttäjä');
+  const groups: string[] = Array.isArray(payload.groups) ? payload.groups.map(String) : [];
+
+  return { sub, email, name, groups };
+}
+
+/**
+ * Fastify preHandler hook to enforce Tunnus OIDC authentication
+ */
+export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'viewer') {
+  return async function authenticate(request: FastifyRequest, reply: FastifyReply) {
+    const authHeader = request.headers.authorization;
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return reply.status(401).send({
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: 'Missing or invalid Bearer authorization header',
+        code: 'AUTH_REQUIRED',
+      });
+    }
+
+    const token = authHeader.slice(7).trim();
+
+    try {
+      const payload = await verifyTunnusToken(token);
+      const parsedRights = payload.groups
+        .map(parseValopankkiGroup)
+        .filter((r): r is ValopankkiRight => r !== null);
+
+      // Determine active parish
+      const headerParish = request.headers['x-parish-slug'];
+      let parishSlug = typeof headerParish === 'string' ? headerParish.trim().toLowerCase() : '';
+
+      if (!parishSlug) {
+        // Find first parish specified in rights, or default to 'riihimaki'
+        const found = parsedRights.find((r) => r.parish);
+        parishSlug = found?.parish || 'riihimaki';
+      }
+
+      // Check if user has required level
+      const hasAccess = evaluateAccess(parsedRights, parishSlug, minCollection, minLevel);
+      if (!hasAccess && parsedRights.length > 0 && !parsedRights.some((r) => r.level === 'admin')) {
+        return reply.status(403).send({
+          statusCode: 403,
+          error: 'Forbidden',
+          message: `Insufficient rights for collection '${minCollection}' at level '${minLevel}'`,
+          code: 'INSUFFICIENT_RIGHTS',
+        });
+      }
+
+      // Ensure Organization exists in database for this parish slug
+      let org = await prisma.organization.findUnique({ where: { slug: parishSlug } });
+      if (!org) {
+        org = await prisma.organization.create({
+          data: {
+            slug: parishSlug,
+            name: `${parishSlug.charAt(0).toUpperCase() + parishSlug.slice(1)}n seurakunta`,
+          },
+        });
+      }
+
+      // Sync user record
+      let user = await prisma.user.findUnique({ where: { sub: payload.sub } });
+      if (!user) {
+        user = await prisma.user.create({
+          data: {
+            sub: payload.sub,
+            email: payload.email,
+            name: payload.name,
+          },
+        });
+      }
+
+      // Bind to request
+      request.auth = {
+        userId: user.id,
+        sub: payload.sub,
+        email: payload.email,
+        name: payload.name,
+        parishSlug,
+        orgId: org.id,
+        rights: parsedRights,
+        canAccess: (collection: string, requiredLevel: RightsLevel) =>
+          evaluateAccess(parsedRights, parishSlug, collection, requiredLevel),
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid token';
+      return reply.status(401).send({
+        statusCode: 401,
+        error: 'Unauthorized',
+        message: msg,
+        code: 'AUTH_FAILED',
+      });
+    }
+  };
+}
