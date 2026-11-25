@@ -1,0 +1,281 @@
+import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import { requireAuth } from '../auth.js';
+import { withTenant } from '../db.js';
+import {
+  detectAssetFormat,
+  buildOriginalKey,
+  putObject,
+  getPresignedDownloadUrl,
+  deleteObject,
+} from '../storage.js';
+import { processAssetVariants } from '../variants.js';
+
+export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  // Public/viewer access for browsing
+  app.get(
+    '/',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description: 'Search and filter media library assets',
+        tags: ['Assets'],
+        querystring: {
+          type: 'object',
+          properties: {
+            search: { type: 'string' },
+            kind: { type: 'string' },
+            format: { type: 'string' },
+            isBrandAsset: { type: 'boolean' },
+            collectionId: { type: 'string' },
+            page: { type: 'integer', default: 1 },
+            limit: { type: 'integer', default: 24 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const auth = request.auth!;
+      const q = request.query as {
+        search?: string;
+        kind?: string;
+        format?: string;
+        isBrandAsset?: boolean | string;
+        collectionId?: string;
+        page?: number;
+        limit?: number;
+      };
+
+      const page = Math.max(1, Number(q.page) || 1);
+      const limit = Math.min(100, Math.max(1, Number(q.limit) || 24));
+      const skip = (page - 1) * limit;
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const where: Record<string, unknown> = {
+          orgId: auth.orgId,
+          status: 'published',
+        };
+
+        if (q.search) {
+          where.OR = [
+            { title: { contains: q.search, mode: 'insensitive' } },
+            { description: { contains: q.search, mode: 'insensitive' } },
+            { tags: { has: q.search.toLowerCase() } },
+          ];
+        }
+
+        if (q.kind) where.kind = q.kind;
+        if (q.format) where.format = q.format;
+        if (q.isBrandAsset === true || q.isBrandAsset === 'true') where.isBrandAsset = true;
+
+        if (q.collectionId) {
+          where.collections = {
+            some: { collectionId: q.collectionId },
+          };
+        }
+
+        const [items, totalItems] = await Promise.all([
+          tx.asset.findMany({
+            where,
+            skip,
+            take: limit,
+            orderBy: { createdAt: 'desc' },
+            include: { variants: true },
+          }),
+          tx.asset.count({ where }),
+        ]);
+
+        return {
+          items: items.map((a) => ({
+            ...a,
+            fileSizeBytes: a.fileSizeBytes.toString(),
+            variants: a.variants.map((v) => ({
+              ...v,
+              fileSizeBytes: v.fileSizeBytes.toString(),
+            })),
+          })),
+          pagination: {
+            page,
+            limit,
+            totalItems,
+            totalPages: Math.ceil(totalItems / limit) || 1,
+          },
+        };
+      });
+    }
+  );
+
+  // Upload endpoint (requires uploader rights)
+  app.post(
+    '/upload',
+    {
+      preHandler: [requireAuth('all', 'uploader')],
+      schema: {
+        description: 'Upload a new media asset (SVG, PNG, JPEG, WebP) with automated variant generation',
+        tags: ['Assets'],
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const data = await request.file();
+
+      if (!data) {
+        return reply.status(400).send({ error: 'No file uploaded', code: 'FILE_REQUIRED' });
+      }
+
+      const buffer = await data.toBuffer();
+      const fileName = data.filename || 'asset.bin';
+      const { format, mimeType } = detectAssetFormat(fileName, data.mimetype);
+
+      // Extract custom fields from fields
+      const fields = data.fields as Record<string, { value: string }>;
+      const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
+      const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
+      const isBrandAsset = fields.isBrandAsset?.value === 'true';
+      const tags = fields.tags?.value ? fields.tags.value.split(',').map((t) => t.trim().toLowerCase()) : [];
+
+      return await withTenant(auth.orgId, async (tx) => {
+        // 1. Create asset record
+        const asset = await tx.asset.create({
+          data: {
+            orgId: auth.orgId,
+            uploaderId: auth.userId,
+            title,
+            format,
+            kind,
+            mimeType,
+            fileName,
+            fileSizeBytes: BigInt(buffer.length),
+            s3OriginalKey: '', // will be set below
+            isBrandAsset,
+            tags,
+            status: 'published',
+          },
+        });
+
+        const originalKey = buildOriginalKey(auth.orgId, asset.id, fileName);
+
+        // 2. Upload master to S3
+        await putObject(originalKey, buffer, mimeType);
+
+        // 3. Update key in DB
+        await tx.asset.update({
+          where: { id: asset.id },
+          data: { s3OriginalKey: originalKey },
+        });
+
+        // 4. Generate variants (thumb_320, preview_1080p, aspect crops, dominant colors)
+        const variantResult = await processAssetVariants(auth.orgId, asset.id);
+
+        const updated = await tx.asset.findUnique({
+          where: { id: asset.id },
+          include: { variants: true },
+        });
+
+        return {
+          ...updated,
+          fileSizeBytes: updated?.fileSizeBytes.toString(),
+          variants: (updated?.variants || []).map((v) => ({
+            ...v,
+            fileSizeBytes: v.fileSizeBytes.toString(),
+          })),
+          variantResult,
+        };
+      });
+    }
+  );
+
+  // GET asset detail & download URLs
+  app.get(
+    '/:id',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description: 'Get asset detail and presigned download URLs for all sizes',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+
+        if (!asset) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        const originalDownloadUrl = await getPresignedDownloadUrl(asset.s3OriginalKey, 1800);
+
+        const variantUrls = await Promise.all(
+          asset.variants.map(async (v) => ({
+            type: v.variantType,
+            format: v.format,
+            width: v.width,
+            height: v.height,
+            url: await getPresignedDownloadUrl(v.s3Key, 1800),
+          }))
+        );
+
+        return {
+          ...asset,
+          fileSizeBytes: asset.fileSizeBytes.toString(),
+          originalDownloadUrl,
+          variantUrls,
+        };
+      });
+    }
+  );
+
+  // DELETE asset
+  app.delete(
+    '/:id',
+    {
+      preHandler: [requireAuth('all', 'editor')],
+      schema: {
+        description: 'Delete an asset and its rendered variants',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+
+        if (!asset) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        // Delete variants from S3
+        for (const v of asset.variants) {
+          await deleteObject(v.s3Key).catch(() => {});
+        }
+        // Delete original from S3
+        await deleteObject(asset.s3OriginalKey).catch(() => {});
+
+        // Delete from database (cascades variants)
+        await tx.asset.delete({ where: { id } });
+
+        return { ok: true, deletedId: id };
+      });
+    }
+  );
+};

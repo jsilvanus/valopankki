@@ -50,7 +50,7 @@ export function parseValopankkiGroup(group: string): ValopankkiRight | null {
 
   return {
     parish: match[1] || null,
-    collection: match[2],
+    collection: match[2] || 'all',
     level: match[3] as RightsLevel,
   };
 }

@@ -73,7 +73,7 @@ export async function getObjectBuffer(
   key: string,
   bucket = getStorageConfig().bucket,
   client = s3
-): Promise<{ buffer: Buffer; contentType?: string }> {
+): Promise<{ buffer: Buffer; contentType?: string | undefined }> {
   const response = await client.send(
     new GetObjectCommand({
       Bucket: bucket,
