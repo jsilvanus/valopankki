@@ -5,41 +5,37 @@
 Work is organized into parallel tracks, but dependencies take precedence over parallelism. Security and foundational infrastructure must be established before feature code depends on them.
 
 **Tracks:**
-- 🏗️ Infrastructure — Server, database, storage, auth, CI/CD
-- 📷 Upload — Upload flows, image processing, events
-- 🔒 Consent — GDPR consent module
-- 🖼️ Library — Image browser, search, collections, downloads
-- 👤 Dashboard — Uploader views, notifications
-- 💰 Payments — Copyright compensation, tax, reporting
-- 🎨 Canva — Plugin, templates, church year integration
-- 🛡️ Admin — Admin tools, audit, system management
+- 🏗️ Infrastructure — Server, database, storage, CI/CD
+- 🔒 Identity & Rights — Tunnus OIDC compliance, group claims, PostgreSQL RLS
+- 🎨 Brand Kit & Library — Brand assets, multi-format media library (SVG, PNG, photos, graphics), UI
+- 📷 Upload & Processing — Multi-variant generation (`piprogram` style: thumbnail, canonical resolutions), S3 storage
+- 🖼️ Canva Integration — Dedicated `/api/canva/v1/` endpoints (catalog, thumbnails, high-res assets, CORS)
+- 📊 Usage & Notifications — Immutable asset usage log (`AssetUsageLog`), download tracking, notification hooks
+- 📜 Consent & Crowdsourcing — Voice consent, email consent, withdrawal, event upload (Phase 2)
+- 💰 Payments — Copyright compensation, tax, Incomes Register reporting (Phase 3)
 
 ### Dependency order
 
 ```text
-Engineering foundation
+Engineering foundation (Phase 0)
         ↓
 PostgreSQL + Prisma
         ↓
-RLS + transaction org context   ← HARD REQUIREMENT
+RLS + tenant context + Tunnus OIDC   ← HARD REQUIREMENT
         ↓
-Auth + organizations + roles
+S3 storage + Multi-asset upload (SVG, PNG, photos, graphics)
         ↓
-S3 + upload API
+Worker + Multi-variant generation (piprogram style)
         ↓
-Worker + image processing
+Brand Kit & Media Library UI
         ↓
-Consent + withdrawal
+Dedicated Canva API (/api/canva/v1/) + Asset Usage Log
         ↓
-Curator review
+      MVP (Brand Kit + Canva Library + Usage Logging)
         ↓
-       MVP
+Crowdsourced Upload + GDPR Voice/Email Consent + Curator Review (Phase 2)
         ↓
-Library + Events + Dashboard
-        ↓
-Collections + Payments + Admin
-        ↓
-Canva + Templates
+Payments + Collections + Tax reporting (Phase 3)
 ```
 
 Features may be developed in parallel after their prerequisites are complete, but no feature should bypass a security or architectural dependency.
@@ -59,7 +55,7 @@ Features may be developed in parallel after their prerequisites are complete, bu
   - `/packages/worker` — Background worker
 - [x] Set up TypeScript, ESLint flat config, and Prettier
 - [x] Set up Docker Compose for local development
-  - PostgreSQL
+  - PostgreSQL 17
   - MinIO as local S3-compatible storage
 - [x] Configure Prisma
 - [ ] Set up Prisma database migrations
@@ -77,246 +73,155 @@ Already decided and recorded in ADRs / `CLAUDE.md`:
 - [x] API-first architecture
 - [x] Fastify + React/Vite
 - [x] Prisma + PostgreSQL
-- [x] PostgreSQL RLS as a hard requirement
+- [x] PostgreSQL RLS as a hard requirement (ADR 0007)
 - [x] S3-compatible storage
 - [x] Sharp for image processing
 - [x] pg-boss for background jobs
 - [x] pnpm monorepo
+- [x] Brand Kit, Multi-Asset Media Library & Canva-first MVP (ADR 0018)
 
 Remaining decisions:
 
-- [ ] Finalize path-based vs subdomain organization URLs
-- [ ] Decide email service/provider
-- [ ] Finalize S3 bucket/prefix structure
-- [ ] Design initial REST API endpoint structure
-- [ ] Create basic UI wireframes for key flows
+- [ ] Finalize S3 bucket/prefix structure for multi-format assets
+- [ ] Define Brand Kit metadata schema (logos, color codes, typography, symbols)
+- [ ] Finalize Tunnus OIDC client registration parameters
 
 **Deliverable:** Developers can clone the repo, install dependencies, start Docker Compose, run migrations/tests, and start the API and web applications.
 
 ---
 
-## Phase 1 — Secure Foundation + First MVP
+## Phase 1 — Brand Kit, Media Library & Canva MVP
 
-> **Goal:** Establish tenant isolation and identity first, then implement the complete upload → consent → review flow.
+> **Goal:** Establish multi-tenant database with RLS and Tunnus OIDC, multi-asset storage (SVG, PNG, photos), multi-variant generation, a dedicated Canva API, an asset usage log, and a responsive media library UI.
 
-### 1A — Database + tenancy (BLOCKING)
+### 1A — Database + Tenancy (BLOCKING)
 
 - [ ] Create initial MVP schema:
-  - Organization
-  - OrganizationMember
-  - User
-  - Image
-  - ConsentRecord
-  - ConsentTextVersion
-  - Event
+  - `Organization` (tenant mapping for parish/organization)
+  - `User` (synced/referenced from Tunnus OIDC `sub`)
+  - `OrganizationMember` (roles and local permissions)
+  - `Asset` (multi-format: SVG, PNG, JPEG, WebP; dimensions, mime_type, kind, brand kit flags)
+  - `AssetVariant` (thumbnails, preview, canonical resolutions, raw original)
+  - `Collection` / `BrandKit` (logos, color palettes, church-year graphics, event tags)
+  - `AssetUsageLog` (immutable audit trail of downloads and Canva insertions)
 - [ ] Add `org_id` to every organization-scoped table
-- [ ] Implement PostgreSQL RLS policies on all organization-scoped tables
-- [ ] Implement transaction-local organization/user context for RLS
+- [ ] Implement PostgreSQL RLS policies on all organization-scoped tables (ADR 0007)
+- [ ] Implement transaction-local organization/user context for RLS (`set_config('app.current_org_id', ...)`)
 - [ ] Ensure application DB access cannot accidentally bypass RLS
 - [ ] Add automated RLS isolation tests, including cross-tenant read/write attempts
-- [ ] Add seed script with development organization and users
+- [ ] Add seed script with development organization, sample brand kit, and test assets
 
 **Gate:** Do not build organization-scoped application services on top of the database until RLS and its tests pass.
 
-### 1B — Authentication + authorization
+### 1B — Authentication & Rights Management (Tunnus OIDC Compliance)
 
-- [ ] Magic-link authentication
-- [ ] Secure HTTP-only browser sessions
-- [ ] Session identity: user + active organization
-- [ ] Organization membership and switching
-- [ ] Role-based authorization per organization
-- [ ] Organization management endpoints
-- [ ] Invite flow
-- [ ] Optional anonymous upload session design for later event uploads
+- [ ] OIDC client implementation connecting to self-hosted Tunnus (`tunnus.riihimaenseurakunta.fi`)
+- [ ] JWT / Bearer token validation and session management
+- [ ] Parse and evaluate Tunnus `groups` claim using syntax:
+  - `[parish/<parish-slug>/]valopankki-<collection>-<rightslevel>`
+  - Rights levels: `viewer` (browse/use in Canva), `uploader` (upload assets), `editor` (manage brand kit), `admin` (full tenant admin)
+- [ ] Map `parish/<parish-slug>` prefix to active tenant `Organization`
+- [ ] Fastify authentication & authorization preHandler decorators (`@valopankki/auth`)
+- [ ] Mock OIDC auth helper for local development and CI testing
 
-### 1C — Storage + upload infrastructure
+### 1C — Storage & Multi-Asset Upload Infrastructure
 
-- [ ] S3 abstraction compatible with MinIO and Hetzner Object Storage
-- [ ] Presigned upload/download URLs
-- [ ] Object deletion
-- [ ] Organization prefix namespacing
-- [ ] Upload API
-- [ ] Image metadata API
+- [ ] S3 abstraction compatible with MinIO and Hetzner / VersityGW Object Storage
+- [ ] Multi-format support: SVG (vector preservation), PNG (alpha transparency), JPEG, WebP
+- [ ] Presigned upload/download URLs with organization prefix namespacing (`/{org_id}/assets/{asset_id}/...`)
+- [ ] Upload API endpoint with MIME-type and size validation
+- [ ] Asset metadata management API (title, tags, category, brand kit association, color codes)
 
-### 1D — Background processing
+### 1D — Background Processing & Multi-Variant Generation (`piprogram` style)
 
-- [ ] Configure pg-boss
-- [ ] Separate worker application
-- [ ] Upload processing job lifecycle
-- [ ] Sharp pipeline:
-  - EXIF parsing
-  - GPS stripping
-  - resolution/DPI detection
-  - thumbnails
-  - watermarked preview
-  - dominant colors
-  - blur/quality analysis
-- [ ] Retry/failure handling
+- [ ] Configure `pg-boss` job queue with PostgreSQL
+- [ ] Separate worker package execution (`packages/worker`)
+- [ ] Multi-variant rendering pipeline inspired by `piprogram` (`step-cache.ts`):
+  - **Raw original:** Preserved verbatim (crucial for SVGs and lossless logos)
+  - **Thumbnail:** 320px width for fast browsing in Web UI and Canva side panel
+  - **Web preview:** 1080p / 1200px responsive preview
+  - **Canonical presets:** Landscape 1920x1080, Portrait/Stories 1080x1920 (9:16), Square 1080x1080
+  - **Metadata extraction:** Dimensions, aspect ratio, color palette / dominant color, format
+- [ ] Asynchronous worker job lifecycle with failure retry and error reporting
 
-### 1E — Consent
+### 1E — Dedicated Canva API (`/api/canva/v1/`)
 
-Backend/data first:
+- [ ] Decoupled Fastify route module dedicated to Canva integration
+- [ ] Configure CORS for Canva app frame origins (`*.canva-apps.com`)
+- [ ] Endpoints:
+  - `GET /api/canva/v1/assets`: Paginated catalog with search, tags, collection/brand-kit filters, thumbnail URLs
+  - `GET /api/canva/v1/assets/:id/thumbnail`: Fast, cached thumbnail delivery for side panel browsing
+  - `GET /api/canva/v1/assets/:id/use`: Serves/redirects to original high-res asset AND atomically triggers `AssetUsageLog` entry
+  - `GET /api/canva/v1/collections`: List brand kits and thematic collections (church-year graphics, logos)
+- [ ] Verification tests simulating Canva client calls from `dev/canva-pieco-app`
 
-- [ ] Consent schema and versioning
-- [ ] Consent API
-- [ ] Public consent tokens
-- [ ] Email consent flow
-- [ ] Voice consent flow
-- [ ] Consent withdrawal
-- [ ] Expiry/reminder handling
-- [ ] Secure S3 storage and access logging for recordings
+### 1F — Asset Usage Logging & Notification Hooks
 
-Then UI:
+- [ ] `AssetUsageLog` recorder:
+  - Captures: `org_id`, `asset_id`, `user_id` / client identity, `channel` (`canva`, `web_download`, `cms`, `print`), `context` (Canva design ID / title), timestamp, IP/User-Agent
+- [ ] API endpoint for querying asset usage history and top-used assets
+- [ ] Event dispatch (`asset.used`) laying the architectural foundation for notifications (email/in-app alert to brand curator or uploader)
 
-- [ ] Mobile consent wizard
-- [ ] Voice recorder
-- [ ] Email consent UI
-- [ ] Withdrawal UI
+### 1G — Media Library & Brand Kit UI
 
-> Note: browser MediaRecorder commonly produces WebM/Opus rather than WAV. Either capture PCM directly or transcode server-side if WAV is a firm storage requirement.
+- [ ] Responsive React UI shell:
+  - **Brand Kit View:** Parish logos (light/dark/monochrome/SVG), official color codes, fonts, church-year graphics
+  - **Media Library Grid:** Paginated/infinite scroll, filter by type (SVG, PNG, photo), collection, and search keywords
+  - **Asset Detail Modal:** Preview, metadata, dimensions, download buttons for available variant sizes
+  - **Upload Modal:** Drag-and-drop file upload with progress bar, type detection, title, and collection tag assignment
+  - **Usage History View:** List of recent asset uses and Canva placements
 
-### 1F — Upload UI
-
-- [ ] Mobile camera/file picker
-- [ ] Multi-file upload with progress
-- [ ] Metadata form
-- [ ] Identifiable-people toggle
-- [ ] Pricing settings
-- [ ] Batch defaults
-- [ ] Draft saving
-- [ ] Upload confirmation
-
-### 1G — Curator review
-
-- [ ] Review queue API
-- [ ] Review queue UI
-- [ ] Approve/reject workflow
-- [ ] Rejection reason
-- [ ] Curator tagging
-- [ ] Notification/email on rejection
-
-**Phase 1 deliverable:** End-to-end MVP: upload → processing → consent → curator review → published image, with working withdrawal. All tenant data is protected by RLS.
+**Phase 1 deliverable:** End-to-end working Media Library & Brand Kit MVP. Parishes authenticate via Tunnus OIDC, upload logos/SVGs/photos with automated variant generation, browse assets in a responsive UI, access assets seamlessly from Canva via `/api/canva/v1/`, and record every asset usage.
 
 ---
 
-## Phase 2 — Discovery + Events + Uploader Dashboard
+## Phase 2 — Crowdsourced Photography, GDPR Consent & Curator Review
 
-### 📷 Events & QR
+> **Goal:** Layer volunteer photo contributions, in-person voice consent, subject email consent, withdrawal workflows, and curator quality review on top of the established media library.
 
-- [ ] Event API
-- [ ] Event creation UI
-- [ ] QR code generation
-- [ ] Public event upload page
-- [ ] Anonymous contributor handling
-- [ ] Event context tagging
-- [ ] Batch upload UX improvements
+### 📷 Events & Volunteer Upload
 
-### 🖼️ Library
+- [ ] Public event upload pages with QR code entry
+- [ ] Frictionless mobile upload flow for volunteers
+- [ ] Identifiable-people toggle and subject metadata entry
 
-- [ ] Paginated/filtered library API
-- [ ] Library grid
-- [ ] Search and filters
-- [ ] Image detail view
-- [ ] Download presets
-- [ ] Server-side Sharp transformations
-- [ ] Usage logging
-- [ ] Freshness helpers
+### 📜 GDPR Consent Module (Art. 9 Religious Context)
 
-### 👤 Uploader Dashboard
+- [ ] In-person voice consent recorder (Mobile Web MediaRecorder)
+- [ ] Email consent token dispatch and verification flow
+- [ ] Public consent withdrawal portal (`/consent/withdraw/:token`) with immediate fail-closed asset deactivation
+- [ ] Consent text versioning per organization
+- [ ] Consent expiration and renewal notifications
 
-- [ ] My Contributions
-- [ ] Photographer Portfolio
-- [ ] Usage counts
-- [ ] Earnings summary placeholder
-- [ ] Notification system
+### 🛡️ Curator Review Queue
 
-**Phase 2 deliverable:** Consumers can discover/download published images; events provide frictionless volunteer upload; uploaders can see their contributions.
+- [ ] Review queue API and UI
+- [ ] Approve / reject workflow with feedback to uploaders
+- [ ] Quality tagging and metadata enrichment
+
+**Phase 2 deliverable:** Complete crowdsourcing and photo-subject GDPR consent workflow feeding approved photos into the Phase 1 media library.
 
 ---
 
-## Phase 3 — Operations
+## Phase 3 — Copyright Compensation & Payments
 
-### 🖼️ Advanced Library
+> **Goal:** Track photo compensation (*käyttökorvaus*) for amateur photographers, Finnish tax withholding, and Incomes Register reporting.
 
-- [ ] Collections/lightboxes
-- [ ] Shared collections
-- [ ] Curated collections
-- [ ] Photo briefs / Wanted board
-
-### 💰 Payments
-
-- [ ] Separate PhotographerFinancialProfile for sensitive financial data
-- [ ] Encrypted sensitive fields
-- [ ] Tax information handling
-- [ ] Usage aggregation
-- [ ] Payment calculation
-- [ ] Minimum threshold / year-end payout
-- [ ] Payment admin UI
-- [ ] Photographer payment view
-- [ ] Accounting and Incomes Register exports
-- [ ] Annual summaries
-
-### 🛡️ Admin
-
-- [ ] Organization settings
-- [ ] Member management
-- [ ] Roles/permissions administration
-- [ ] Audit log UI
-- [ ] System administration tools
-
-**Phase 3 deliverable:** Operationally usable system with collections, compensation, administration, and auditability.
+- [ ] Sensitive financial profile (`PhotographerFinancialProfile`) with encrypted tax and bank details
+- [ ] Copyright compensation calculation based on `AssetUsageLog`
+- [ ] Tax withholding calculation (tax card or default 60%)
+- [ ] Parish accounting export format and Incomes Register (tulorekisteri) batch summaries
+- [ ] Payout tracking, minimum payout thresholds, and year-end distributions
 
 ---
 
-## Phase 4 — Canva + Templates
+## Phase 4 — Canva Templates & Advanced Operations
 
-### 🎨 Canva
-
-- [ ] Stable library API contract
-- [ ] Canva content connector
-- [ ] Authentication/integration flow
-- [ ] Asset search
-- [ ] Asset selection/export
-
-### 🎨 Templates
-
-- [ ] Church-year templates
-- [ ] Social media templates
-- [ ] Template management
-
-**Phase 4 deliverable:** Valopankki assets can be used directly in Canva and church-specific templates are available.
-
----
-
-## Phase 5 — Production Hardening
-
-- [ ] Performance optimization
-- [ ] CDN strategy
-- [ ] PostgreSQL optimization
-- [ ] S3 lifecycle/storage optimization
-- [ ] WCAG accessibility review
-- [ ] Finnish / Swedish / English localization
-- [ ] Onboarding
-- [ ] Consent renewal workflows
-- [ ] Similar-image search
-- [ ] Analytics
-- [ ] Automated backups
-- [ ] Disaster recovery testing
-- [ ] Security review / penetration testing
-
----
-
-## Future / Post-MVP
-
-- [ ] Cross-organization marketplace
-- [ ] Diocese-level access
-- [ ] Video support
-- [ ] AI tagging and semantic search
-- [ ] Public gallery
-- [ ] Third-party API expansion
-- [ ] Microsoft SSO
-- [ ] Native mobile application
-- [ ] Billing infrastructure
+- [ ] Canva template registry tied to liturgical seasons (Anno API integration)
+- [ ] Photo briefs / "wanted" board for parish events
+- [ ] Shared collections and lightboxes
+- [ ] Advanced full-text and semantic search
+- [ ] Multi-parish sharing and cross-tenant marketplace (future)
 
 ---
 
@@ -327,13 +232,9 @@ Then UI:
 This applies to backend services, frontend components, workers, tests, configuration, and utilities.
 
 Guidelines:
-
 - Prefer one clear responsibility per module/component.
 - Extract reusable UI pieces instead of building giant page components.
 - Split large services into focused domain/application modules.
 - Keep route handlers thin; move business logic into testable services.
 - Keep tests focused and split large test suites by behavior/domain.
-- Avoid arbitrary line-count limits; split when a file has multiple distinct responsibilities or becomes difficult to navigate/review.
-- This is also important for repository tooling and GitHub-based development, where large monolithic files are harder to inspect and modify reliably.
-
-This is an architectural development constraint, not merely a style preference.
+- Avoid arbitrary line-count limits; split when a file has multiple distinct responsibilities.

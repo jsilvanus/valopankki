@@ -10,32 +10,40 @@
 
 ## 1. Vision
 
-**Valopankki** ("Light Bank") — a rights-managed image bank for parishes and church organizations. Volunteers and employees upload photos, set licensing terms, and handle GDPR consent for identifiable people. A curator ensures quality. Designers and social media staff discover and use images — either directly through a web app or through a Canva plugin. The church pays photographers for image use when a price is set.
+**Valopankki** ("Light Bank") is a multi-tenant, rights-managed media library and brand kit platform for parishes and church organizations.
 
-Built as a **multi-tenant platform** from day one — each parish or organization gets an isolated workspace, with optional cross-organization image sharing in a future phase.
+**Primary MVP focus:**
+The system serves first as a centralized **Brand Kit and Media Library** that manages multi-format visual assets—including **SVGs** (vector parish logos, emblems, liturgical symbols), **PNGs** (transparent badges, cutouts), **photos**, and **graphics**.
 
-The app makes it **dead simple to contribute photos** and **dead fast to find the right one**.
+The platform provides:
+1. **A responsive Media Library UI** for uploading, organizing, and discovering parish brand assets and imagery.
+2. **Automated Multi-Variant Generation** (inspired by `piprogram`), creating fast thumbnails, web previews, and canonical broadcast/social resolutions while preserving lossless vector originals.
+3. **A Dedicated Canva API (`/api/canva/v1/`)**, completely separate from internal administration endpoints, allowing Canva designers (`dev/canva-pieco-app`) to browse thumbnails in the sidebar and insert high-resolution assets into designs.
+4. **An Immutable Asset Usage Log (`AssetUsageLog`)** that records every asset use or download (especially Canva insertions with design context) and provides notification hooks to alert asset creators and brand curators.
+5. **Tunnus OIDC Compliance** for centralized authentication and hierarchical group-based rights management (`[parish/<parish-slug>/]valopankki-<collection>-<rightslevel>`).
+
+Later phases introduce crowd-sourced volunteer photo contributions with in-person voice consent, GDPR Art. 9 religious-context consent workflows, and photographer copyright compensation (käyttökorvaus) reporting.
 
 ---
 
 ## 2. Goals
 
-- Enable anyone (volunteers, employees, amateur photographers) to contribute photos to their parish with minimal friction
-- Handle GDPR consent for identifiable people rigorously, especially given the religious context (GDPR Art. 9)
-- Allow photographers to set prices for their work and receive copyright compensation (käyttökorvaus)
-- Provide designers and social media staff with a fast, visual-first image discovery experience
-- Integrate with Canva for streamlined social media and graphics production
-- Comply with Finnish tax law for copyright compensation payments
-- Support multiple organizations (parishes, dioceses) in a single deployment with full data isolation
+- **Brand Kit & Media Library:** Provide a single source of truth for parish visual identity—logos (light, dark, monochrome, SVG), brand color codes, fonts, church-year symbols, and general media assets.
+- **Multi-Format Support:** First-class handling of SVGs, PNGs with alpha transparency, JPEGs, and WebPs.
+- **Automated Variant Generation:** Pre-render multi-variant sizes (thumbnails, 1080p web previews, canonical 9:16 and 16:9 resolutions) like `piprogram` to ensure instantaneous UI and Canva loading.
+- **Dedicated Canva Endpoints:** Clean `/api/canva/v1/` routes for asset browsing, fast thumbnail delivery, and high-resolution asset fetching with Canva CORS.
+- **Comprehensive Usage Logging & Notifications:** Track every asset use and Canva insertion; prepare notification hooks when assets are used.
+- **Tunnus OIDC Integration:** Native integration with the parish's self-hosted Tunnus identity provider, mapping `groups` claims directly to tenant organizations and access tiers.
+- **GDPR & Rights Management (Phase 2):** Rigorous consent management for identifiable people in religious settings (GDPR Art. 9) with instant withdrawal.
+- **Copyright Compensation (Phase 3):** Track photographer payments, tax withholding, and Finnish Incomes Register reporting.
+- **Multi-Tenancy:** Secure PostgreSQL Row-Level Security (RLS) isolating each parish's workspace from day one.
 
 ## 3. Non-Goals (Current Phase)
 
-- **Video support** — The data model will accommodate video as a media type, but all upload, processing, playback, and Canva integration for video is deferred to a future phase.
-- **Cross-organization marketplace** — Multi-tenancy and data isolation are built from day one, but the shared image marketplace (where Parish A can use Parish B's photos) is deferred to a future phase. The architecture supports it, but the UI and sharing logic come later.
-- **AI-powered tagging or search** — May be added later but is not in scope for initial release.
-- **Public-facing image gallery** — The app is internal to organizations. No public storefront.
-- **Integrated payment gateway** — Payments are processed manually through church accounting. The system tracks what's owed and generates exports.
-- **Mobile native app** — The web app is mobile-first and responsive. No separate iOS/Android app.
+- **Subject Voice Consent Capture (Deferred to Phase 2)** — The initial MVP focuses on official brand assets, graphics, and approved parish media. Crowd-sourced photo uploads with in-person audio consent will follow in Phase 2.
+- **Photographer Tax Withholding & Payouts (Deferred to Phase 3)** — Tracking compensation and Incomes Register exports is deferred until volunteer crowdsourcing is active.
+- **Video Processing** — All video transcoding and streaming remains out of scope for the image/graphics library.
+- **Public-Facing Storefront** — Valopankki is an authenticated, internal parish platform and Canva resource; there is no public stock photo portal.
 
 ---
 
@@ -75,45 +83,74 @@ User and role management, payment batch processing, consent audit, system config
 
 ### 5.1 Frontend
 
-- **React SPA** (Vite, ESM)
-- Mobile-first — upload flow must work perfectly on phones at events
-- Tailwind CSS for styling
+- **React SPA** (Vite, ESM, Tailwind CSS)
+- Responsive media library grid, brand kit manager, asset detail drawer, upload modal with type and tag selectors
+- Optimized for desktop and tablet communications workstations
 
 ### 5.2 Backend
 
 - **Node.js** (ESM, Fastify)
-- REST API for auth, metadata, consent workflows, email, image processing
-- Background job runner for consent expiration checks, notifications, thumbnail generation
+- **General REST API (`/api/v1/`)**: internal CRUD for assets, brand kits, collections, users, and audit history
+- **Dedicated Canva API (`/api/canva/v1/`)**: dedicated route module serving the companion Canva app (`dev/canva-pieco-app`) with specific CORS configurations (`*.canva-apps.com`)
+  - `GET /api/canva/v1/assets`: paginated catalog, tag/collection filtering, dimensions, thumbnail URLs
+  - `GET /api/canva/v1/assets/:id/thumbnail`: fast cached 320px thumbnail delivery for the Canva sidebar
+  - `GET /api/canva/v1/assets/:id/use`: serves original asset file AND creates an atomic `AssetUsageLog` entry
+  - `GET /api/canva/v1/collections`: list brand kits and seasonal church-year graphic bundles
+- **Background Worker (`packages/worker`)**: runs on `pg-boss` to handle multi-variant image generation and metadata extraction without blocking HTTP threads
 
 ### 5.3 Storage
 
-- **Hetzner S3-compatible object storage**
-- Stores: original images, thumbnails (multiple sizes), watermarked previews, voice consent recordings (WAV), exported format variants
+- **S3-compatible Object Storage** (VersityGW on `s3.shared.local` in production, MinIO locally)
+- Supports multi-format assets:
+  - Vector SVGs (preserved bit-for-bit, never degraded by rasterization)
+  - Transparent PNGs (logos, emblems, cutouts)
+  - Photographic JPEGs and WebPs
+- Multi-variant hierarchy per asset:
+  - `/{org_id}/assets/{asset_id}/original.<ext>`
+  - `/{org_id}/assets/{asset_id}/variants/thumb_320.<ext>`
+  - `/{org_id}/assets/{asset_id}/variants/preview_1080p.<ext>`
+  - `/{org_id}/assets/{asset_id}/variants/preset_<slug>.<ext>`
 
 ### 5.4 Database
 
-- **PostgreSQL**
-- Stores: users, images metadata, consent records, licensing terms, usage logs, payments, collections, events, briefs, templates, notifications
+- **PostgreSQL 16+** with enforced **Row-Level Security (RLS)** (ADR 0007)
+- Stores: organizations, members, multi-format assets, brand kits, collections, usage logs, consent records, templates
 
-### 5.5 Image Processing
+### 5.5 Image Processing & Multi-Variant Generation
 
-- **Sharp** (Node.js library)
-- On upload: thumbnails, watermarked preview (for priced images), quality analysis (resolution, DPI, blur detection), dominant color palette extraction, EXIF parsing (GPS stripped from public copies)
-- On download: platform-specific format conversion and smart cropping
+- **Sharp** (Node.js) in the background worker
+- Architecture inspired by `piprogram` (`step-cache.ts`):
+  - **Thumbnail:** 320px width for fast grid and Canva panel loading
+  - **Web Preview:** 1080p / 1200px responsive preview
+  - **Canonical Presets:** Standard broadcast and social ratios:
+    - Landscape: 1920x1080 (16:9)
+    - Portrait / Stories: 1080x1920 (9:16)
+    - Square: 1080x1080 (1:1)
+  - **Color Palette & Dominant Colors:** Extracted for brand matching
+  - **SVGs:** Vector files are parsed for viewBox/dimensions, sanitized, and stored directly, generating a fallback PNG thumbnail for non-SVG consumers
 
 ### 5.6 Email
 
-- Self-hosted or third-party transactional email (e.g., Mailgun, Postmark)
-- Used for: consent forms, magic link auth, usage notifications, payment confirmations, annual summaries
-- Must not depend on Microsoft infrastructure availability
+- Self-hosted mail relay (e.g., via Tunnus `/api/mail` or transactional SMTP)
+- Used for: asset use notifications to creators/brand managers, and later consent forms
 
-### 5.7 Auth
+### 5.7 Auth & Rights Management (Tunnus OIDC Compliance)
 
-- **Magic link** (email-based passwordless) — primary method for volunteers
-- **Microsoft SSO** — optional, if access to church AD becomes available
-- **Google login** — optional convenience for volunteers
-- Role-based access control (RBAC) in the backend, **scoped per organization**
-- Users can belong to multiple organizations with different roles in each
+- **Authentication via Tunnus OIDC** (`tunnus.riihimaenseurakunta.fi`)
+- Standard OpenID Connect Authorization Code + PKCE and Bearer token verification
+- **Hierarchical Group Claims Parsing:**
+  - Evaluates the user's `groups` claim in Tunnus:
+    ```text
+    [parish/<parish-slug>/]valopankki-<collection>-<rightslevel>
+    ```
+  - **Parish Prefix (`parish/<parish-slug>/`):** Automatically maps to the tenant `Organization`, binding the transaction context for PostgreSQL RLS.
+  - **Collection Scope (`<collection>`):** e.g. `brand`, `general`, `announcements`, `all`.
+  - **Rights Level (`<rightslevel>`):**
+    - `viewer`: Can browse assets and insert into Canva / download web variants
+    - `uploader`: Can contribute new photos and graphics
+    - `editor`: Can create brand kits, edit metadata, tag church-year seasons, and organize collections
+    - `admin`: Full tenant administration, member management, and audit log review
+- Fallback mock OIDC handler for isolated local development and automated CI testing
 
 ### 5.8 Multi-Tenancy
 
@@ -574,34 +611,74 @@ Help photographers who don't know what to charge:
 | created_by | UUID | FK → User |
 | created_at | timestamp | |
 
-### Image
+### Asset
 | Field | Type | Notes |
 |-------|------|-------|
 | id | UUID | Primary key |
 | org_id | UUID | FK → Organization |
 | uploader_id | UUID | FK → User |
-| event_id | UUID (nullable) | FK → Event |
-| brief_id | UUID (nullable) | FK → Brief |
-| s3_original_key | string | |
-| s3_watermarked_key | string (nullable) | Only for priced images |
-| s3_thumbnails | jsonb | Keys for various sizes |
-| status | enum | draft, review, published, withdrawn |
-| price | decimal (nullable) | null = free |
-| allowed_channels | text[] | ['social', 'web', 'print'] |
-| title | string (nullable) | |
+| brand_kit_id | UUID (nullable) | FK → BrandKit |
+| event_id | UUID (nullable) | FK → Event (Phase 2) |
+| brief_id | UUID (nullable) | FK → Brief (Phase 3) |
+| s3_original_key | string | Original uploaded master |
+| file_name | string | Original filename |
+| format | enum | svg, png, jpeg, webp |
+| kind | enum | logo, symbol, graphic, photo, badge, palette |
+| mime_type | string | e.g. image/svg+xml, image/png |
+| status | enum | draft, published, archived, withdrawn |
+| title | string | Asset display name |
 | description | text (nullable) | |
-| tags | text[] | |
-| exif_data | jsonb | Parsed EXIF |
-| width | integer | Pixels |
-| height | integer | Pixels |
-| dpi | integer | |
+| tags | text[] | Search and categorization tags |
+| width | integer (nullable) | Pixels (null for unbounded vector SVG) |
+| height | integer (nullable) | Pixels |
+| aspect_ratio | decimal (nullable) | Width / height ratio |
 | file_size_bytes | bigint | |
-| dominant_colors | text[] | Hex codes |
-| quality_badge | enum | print_ready, web_quality, social_only |
-| has_identifiable_people | boolean | |
-| blur_score | decimal (nullable) | |
+| dominant_colors | text[] | Extracted hex codes |
+| is_brand_asset | boolean | If true, pinned to brand kit view |
+| has_identifiable_people | boolean | Phase 2 GDPR flag |
 | created_at | timestamp | |
-| published_at | timestamp (nullable) | |
+| updated_at | timestamp | |
+
+### AssetVariant
+| Field | Type | Notes |
+|-------|------|-------|
+| id | UUID | Primary key |
+| asset_id | UUID | FK → Asset |
+| variant_type | enum | thumb_320, preview_1080p, landscape_16_9, portrait_9_16, square_1_1 |
+| s3_key | string | Storage key for the rendered variant |
+| format | string | webp, png, jpeg |
+| width | integer | Resolution width |
+| height | integer | Resolution height |
+| file_size_bytes | bigint | |
+| created_at | timestamp | |
+
+### BrandKit
+| Field | Type | Notes |
+|-------|------|-------|
+| id | UUID | Primary key |
+| org_id | UUID | FK → Organization |
+| name | string | e.g. "Riihimäen seurakunta pääbrändi" |
+| primary_colors | text[] | Hex color codes (e.g. primary, secondary, accent) |
+| fonts | jsonb | Recommended font families and usages |
+| guidelines | text (nullable) | Usage instructions for logos and graphics |
+| active | boolean | |
+| created_at | timestamp | |
+
+### AssetUsageLog
+| Field | Type | Notes |
+|-------|------|-------|
+| id | UUID | Primary key |
+| org_id | UUID | FK → Organization |
+| asset_id | UUID | FK → Asset |
+| user_id | UUID (nullable) | FK → User (or Canva client identifier) |
+| channel | enum | canva, web_download, cms, print |
+| canva_design_id | string (nullable) | Unique ID of the Canva design if used in Canva |
+| canva_design_title | string (nullable) | Title of the Canva presentation/social post |
+| client_ip | string (nullable) | |
+| user_agent | string (nullable) | |
+| notified | boolean | False until notification hook processes entry |
+| notified_at | timestamp (nullable) | When creator/curator was alerted |
+| timestamp | timestamp | Default `now()` |
 
 ### ConsentRecord
 | Field | Type | Notes |
@@ -647,25 +724,12 @@ Help photographers who don't know what to charge:
 | season | string (nullable) | Church year season |
 | created_at | timestamp | |
 
-### CollectionImage
+### CollectionAsset
 | Field | Type | Notes |
 |-------|------|-------|
 | collection_id | UUID | FK → Collection |
-| image_id | UUID | FK → Image |
+| asset_id | UUID | FK → Asset |
 | added_at | timestamp | |
-
-### UsageLog
-| Field | Type | Notes |
-|-------|------|-------|
-| id | UUID | Primary key |
-| org_id | UUID | FK → Organization |
-| image_id | UUID | FK → Image |
-| consumer_id | UUID | FK → User |
-| channel | string | social, web, print |
-| platform_preset | string (nullable) | e.g., instagram_post |
-| price_at_use | decimal | 0 for free images |
-| source | enum | web, canva |
-| timestamp | timestamp | |
 
 ### Payment
 | Field | Type | Notes |
