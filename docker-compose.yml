@@ -1,12 +1,12 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: valopankki
       POSTGRES_USER: valopankki
       POSTGRES_PASSWORD: valopankki
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -15,18 +15,29 @@ services:
       timeout: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  s3:
+    image: versity/versitygw:latest
+    entrypoint:
+      - /bin/sh
+      - -c
+      - mkdir -p /data/s3 /data/versions /data/iam && exec versitygw "$$@"
+      - versitygw
+    command:
+      - "--port=:7070"
+      - "--health=/health"
+      - "--iam-dir=/data/iam"
+      - "--quiet"
+      - "posix"
+      - "--versioning-dir=/data/versions"
+      - "/data/s3"
     environment:
-      MINIO_ROOT_USER: valopankki
-      MINIO_ROOT_PASSWORD: valopankki-local
+      ROOT_ACCESS_KEY: valopankki
+      ROOT_SECRET_KEY: valopankki-local
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "9005:7070"
     volumes:
-      - minio-data:/data
+      - s3-data:/data
 
 volumes:
   postgres-data:
-  minio-data:
+  s3-data:

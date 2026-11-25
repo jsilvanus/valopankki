@@ -6,3 +6,168 @@ datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
 }
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  slug      String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  members     OrganizationMember[]
+  assets      Asset[]
+  brandKits   BrandKit[]
+  collections Collection[]
+  usageLogs   AssetUsageLog[]
+
+  @@map("organizations")
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  sub       String   @unique
+  email     String
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  memberships    OrganizationMember[]
+  uploadedAssets Asset[]
+  usageLogs      AssetUsageLog[]
+
+  @@map("users")
+}
+
+model OrganizationMember {
+  id        String   @id @default(uuid()) @db.Uuid
+  orgId     String   @map("org_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  role      String   @default("viewer")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@map("organization_members")
+}
+
+model BrandKit {
+  id            String   @id @default(uuid()) @db.Uuid
+  orgId         String   @map("org_id") @db.Uuid
+  name          String
+  primaryColors String[] @default([]) @map("primary_colors")
+  fonts         Json?
+  guidelines    String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  assets       Asset[]
+
+  @@map("brand_kits")
+}
+
+model Collection {
+  id          String   @id @default(uuid()) @db.Uuid
+  orgId       String   @map("org_id") @db.Uuid
+  name        String
+  type        String   @default("curated") // 'brand_kit', 'church_year', 'curated'
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  assets       CollectionAsset[]
+
+  @@map("collections")
+}
+
+model Asset {
+  id             String   @id @default(uuid()) @db.Uuid
+  orgId          String   @map("org_id") @db.Uuid
+  uploaderId     String?  @map("uploader_id") @db.Uuid
+  brandKitId     String?  @map("brand_kit_id") @db.Uuid
+  title          String
+  description    String?
+  format         String   // 'svg', 'png', 'jpeg', 'webp'
+  kind           String   // 'logo', 'symbol', 'graphic', 'photo', 'badge'
+  mimeType       String   @map("mime_type")
+  s3OriginalKey  String   @map("s3_original_key")
+  fileName       String   @map("file_name")
+  fileSizeBytes  BigInt   @map("file_size_bytes")
+  width          Int?
+  height         Int?
+  aspectRatio    Float?   @map("aspect_ratio")
+  dominantColors String[] @default([]) @map("dominant_colors")
+  tags           String[] @default([])
+  status         String   @default("published") // 'draft', 'published', 'archived'
+  isBrandAsset   Boolean  @default(false) @map("is_brand_asset")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploader     User?             @relation(fields: [uploaderId], references: [id], onDelete: SetNull)
+  brandKit     BrandKit?         @relation(fields: [brandKitId], references: [id], onDelete: SetNull)
+  variants     AssetVariant[]
+  collections  CollectionAsset[]
+  usageLogs    AssetUsageLog[]
+
+  @@index([orgId, status])
+  @@index([orgId, isBrandAsset])
+  @@index([orgId, kind])
+  @@map("assets")
+}
+
+model AssetVariant {
+  id            String   @id @default(uuid()) @db.Uuid
+  assetId       String   @map("asset_id") @db.Uuid
+  variantType   String   @map("variant_type") // 'thumb_320', 'preview_1080p', 'landscape_16_9', 'portrait_9_16', 'square_1_1'
+  s3Key         String   @map("s3_key")
+  format        String   // 'webp', 'png', 'jpeg'
+  width         Int
+  height        Int
+  fileSizeBytes BigInt   @map("file_size_bytes")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, variantType])
+  @@map("asset_variants")
+}
+
+model CollectionAsset {
+  collectionId String   @map("collection_id") @db.Uuid
+  assetId      String   @map("asset_id") @db.Uuid
+  addedAt      DateTime @default(now()) @map("added_at")
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  asset      Asset      @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@id([collectionId, assetId])
+  @@map("collection_assets")
+}
+
+model AssetUsageLog {
+  id               String    @id @default(uuid()) @db.Uuid
+  orgId            String    @map("org_id") @db.Uuid
+  assetId          String    @map("asset_id") @db.Uuid
+  userId           String?   @map("user_id") @db.Uuid
+  channel          String    @default("canva") // 'canva', 'web_download', 'cms', 'print'
+  canvaDesignId    String?   @map("canva_design_id")
+  canvaDesignTitle String?   @map("canva_design_title")
+  clientIp         String?   @map("client_ip")
+  userAgent        String?   @map("user_agent")
+  notified         Boolean   @default(false)
+  notifiedAt       DateTime? @map("notified_at")
+  timestamp        DateTime  @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  asset        Asset        @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([orgId, timestamp])
+  @@index([assetId])
+  @@map("asset_usage_logs")
+}
