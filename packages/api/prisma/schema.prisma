@@ -26,16 +26,19 @@ model Organization {
 }
 
 model User {
-  id        String   @id @default(uuid()) @db.Uuid
-  sub       String   @unique
-  email     String
-  name      String
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(uuid()) @db.Uuid
+  sub          String   @unique
+  email        String
+  name         String
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
-  memberships    OrganizationMember[]
-  uploadedAssets Asset[]
-  usageLogs      AssetUsageLog[]
+  memberships       OrganizationMember[]
+  uploadedAssets    Asset[]
+  personalGroups    PersonalGroup[]
+  ownedCollections  Collection[]
+  usageLogs         AssetUsageLog[]
 
   @@map("users")
 }
@@ -74,13 +77,15 @@ model BrandKit {
 model Collection {
   id          String   @id @default(uuid()) @db.Uuid
   orgId       String   @map("org_id") @db.Uuid
+  ownerId     String?  @map("owner_id") @db.Uuid
   name        String
-  type        String   @default("curated") // 'brand_kit', 'church_year', 'curated'
+  type        String   @default("curated") // 'brand_kit', 'church_year', 'curated', 'user_curated'
   description String?
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
   organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  owner        User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   assets       CollectionAsset[]
 
   @@map("collections")
@@ -90,6 +95,7 @@ model Asset {
   id             String   @id @default(uuid()) @db.Uuid
   orgId          String   @map("org_id") @db.Uuid
   uploaderId     String?  @map("uploader_id") @db.Uuid
+  personalGroupId String? @map("personal_group_id") @db.Uuid
   brandKitId     String?  @map("brand_kit_id") @db.Uuid
   title          String
   description    String?
@@ -104,22 +110,45 @@ model Asset {
   aspectRatio    Float?   @map("aspect_ratio")
   dominantColors String[] @default([]) @map("dominant_colors")
   tags           String[] @default([])
-  status         String   @default("published") // 'draft', 'published', 'archived'
+  status         String   @default("published") // 'draft', 'published', 'archived', 'pending_deletion'
   isBrandAsset   Boolean  @default(false) @map("is_brand_asset")
+  isPersonal     Boolean  @default(false) @map("is_personal")
+  photographer   String?
+  sequenceNumber String?  @map("sequence_number")
+  deletedAt      DateTime? @map("deleted_at")
+  retentionHours Int?     @map("retention_hours")
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
-  organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  uploader     User?             @relation(fields: [uploaderId], references: [id], onDelete: SetNull)
-  brandKit     BrandKit?         @relation(fields: [brandKitId], references: [id], onDelete: SetNull)
-  variants     AssetVariant[]
-  collections  CollectionAsset[]
-  usageLogs    AssetUsageLog[]
+  organization   Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  uploader       User?             @relation(fields: [uploaderId], references: [id], onDelete: SetNull)
+  personalGroup  PersonalGroup?    @relation(fields: [personalGroupId], references: [id], onDelete: SetNull)
+  brandKit       BrandKit?         @relation(fields: [brandKitId], references: [id], onDelete: SetNull)
+  variants       AssetVariant[]
+  collections    CollectionAsset[]
+  usageLogs      AssetUsageLog[]
 
   @@index([orgId, status])
   @@index([orgId, isBrandAsset])
+  @@index([orgId, isPersonal])
+  @@index([uploaderId, isPersonal])
   @@index([orgId, kind])
   @@map("assets")
+}
+
+model PersonalGroup {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  name           String
+  description    String?
+  retentionHours Int      @default(72) @map("retention_hours")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assets Asset[]
+
+  @@map("personal_groups")
 }
 
 model AssetVariant {

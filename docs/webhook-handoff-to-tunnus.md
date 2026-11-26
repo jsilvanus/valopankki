@@ -9,11 +9,12 @@
 
 ## 1. Architectural Overview & Context
 
-In Valopankki, an active notification hook system was built to alert parish staff (e.g. via Slack, Discord, or generic HTTP POST) when media assets are modified or used. 
+In Valopankki, an active notification hook system was built to alert parish staff (e.g. via Slack, Discord, or generic HTTP POST) when media assets are modified or used.
 
 The decision has been made to centralize webhooks into **Tunnus** (`dev/tunnus`), the parish's central identity, user, and authorization hub.
 
 When detached:
+
 1. **Valopankki** will simply emit outbound domain events (e.g. via an internal event bus, message queue, or HTTP call to Tunnus `/api/v1/events` or `/api/v1/notifications/publish`).
 2. **Tunnus** will manage the `NotificationHook` registration, user/tenant subscriptions, HMAC secrets, format adapters (Slack/Discord), and delivery retry/logging.
 
@@ -24,6 +25,7 @@ When detached:
 The following files in `c:\Users\jsilv\Code\riksunsrk-apps\dev\valopankki` contain webhook notification implementations:
 
 ### A. Core Dispatcher & Logic (Dedicated to Webhooks)
+
 - **`packages/api/src/notifications/dispatcher.ts`**
   - **Contents:**
     - `NotificationEvent`: `'asset.created' | 'asset.updated' | 'asset.deleted' | 'asset.used'`
@@ -34,6 +36,7 @@ The following files in `c:\Users\jsilv\Code\riksunsrk-apps\dev\valopankki` conta
   - **Action on detachment:** Extract formatters and delivery logic to Tunnus. In Valopankki, replace the DB lookup and direct HTTP delivery with a single lightweight forwarder to Tunnus.
 
 ### B. Database Schema & RLS (PostgreSQL)
+
 - **`packages/api/prisma/schema.prisma`**
   - Models to migrate to Tunnus:
     ```prisma
@@ -87,6 +90,7 @@ The following files in `c:\Users\jsilv\Code\riksunsrk-apps\dev\valopankki` conta
     - Grants to `valopankki_app` role
 
 ### C. Fastify API Routes
+
 - **`packages/api/src/routes/notifications.ts`**
   - CRUD & test endpoints:
     - `GET /api/v1/notifications/hooks` — list tenant hooks
@@ -100,7 +104,9 @@ The following files in `c:\Users\jsilv\Code\riksunsrk-apps\dev\valopankki` conta
   - Line 85: `await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });`
 
 ### D. Trigger Call Sites (Event Emitters in Valopankki)
+
 These are the places where events originate in Valopankki. When webhooks are moved to Tunnus, these call sites should call the new Tunnus event forwarder:
+
 1. **`packages/api/src/routes/assets.ts`**:
    - `POST /api/v1/assets/upload` (Line ~180): Dispatches `'asset.created'` upon successful upload and Sharp variant generation.
    - `GET /api/v1/assets/:id/download-start` (Line ~357): Dispatches `'asset.used'` with channel `'web_download'`.
@@ -114,6 +120,7 @@ These are the places where events originate in Valopankki. When webhooks are mov
    - `valopankki_upload_asset` (Line ~780): Dispatches `'asset.created'` with channel `'mcp_upload'`.
 
 ### E. CLI Tool
+
 - **`packages/api/src/cli.ts`**
   - Section `notify`:
     - `pnpm admin notify list <slug>`
@@ -124,10 +131,12 @@ These are the places where events originate in Valopankki. When webhooks are mov
     - `_count.notificationHooks` displayed in `pnpm admin tenant list` and `pnpm admin tenant info`.
 
 ### F. Automated Tests
+
 - **`packages/api/src/notifications.test.ts`**
   - Vitest test suite testing hook registration, listing, automated dispatch on asset change, test dispatch endpoint, and delivery logging.
 
 ### G. Frontend Web UI (React SPA)
+
 - **`packages/web/src/types.ts`**
   - `NotificationHook` & `NotificationDelivery` interfaces.
   - `Tenant.webhookCount` property.
@@ -139,6 +148,7 @@ These are the places where events originate in Valopankki. When webhooks are mov
   - Classes: `.hook-list`, `.hook-card`, `.hook-header`, `.hook-url`, `.hook-actions`, `.hook-meta`, `.hook-deliveries`, `.badge-events`, `.badge-secret`.
 
 ### H. Documentation & Specifications
+
 - **`docs/openapi.json`**
   - Endpoints under tag `Notification Hooks`.
 
@@ -183,7 +193,7 @@ export interface NotificationPayload {
     id: string;
     title: string;
     format: string; // "svg" | "png" | "jpeg" | "webp"
-    kind: string;   // "logo" | "graphic" | "photo" | "symbol"
+    kind: string; // "logo" | "graphic" | "photo" | "symbol"
     fileName?: string;
     fileSizeBytes?: string | number;
     tags?: string[];

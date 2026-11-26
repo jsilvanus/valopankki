@@ -366,8 +366,8 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             channel: body.channel || 'canva',
             userId: auth.userId,
             clientIp: request.ip,
-            canvaDesignId: body.canvaDesignId || undefined,
-            canvaDesignTitle: body.canvaDesignTitle || undefined,
+            ...(body.canvaDesignId ? { canvaDesignId: body.canvaDesignId } : {}),
+            ...(body.canvaDesignTitle ? { canvaDesignTitle: body.canvaDesignTitle } : {}),
           },
         }).catch(() => {});
 

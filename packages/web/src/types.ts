@@ -28,6 +28,10 @@ export interface Asset {
   dominantColors?: string[] | undefined;
   aspectRatio?: string | undefined;
   isBrandAsset: boolean;
+  isPersonal?: boolean | undefined;
+  personalGroupId?: string | undefined;
+  photographer?: string | undefined;
+  sequenceNumber?: string | undefined;
   tags: string[];
   status: string;
   createdAt: string;
@@ -75,7 +79,39 @@ export interface UsageLog {
   timestamp: string;
 }
 
-export type ActiveTab = 'brand-kit' | 'library' | 'usage-logs' | 'admin';
+export interface Collection {
+  id: string;
+  name: string;
+  type: string; // 'brand_kit' | 'church_year' | 'curated' | 'user_curated'
+  description?: string | null;
+  ownerId?: string | null;
+  ownerName?: string | null;
+  assetIds?: string[];
+  createdAt?: string;
+}
+
+export type ActiveTab = 'omat' | 'kirjasto' | 'ilme' | 'hallinta';
+
+export interface PersonalGroup {
+  id: string;
+  name: string;
+  description?: string | null;
+  retentionHours: number;
+  itemCount?: number;
+  createdAt: string;
+}
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
+  isSuperAdmin: boolean;
+  parishSlug?: string;
+  parishName?: string;
+}
+
+export type LibraryViewMode = 'cards' | 'compact';
 
 export interface Tenant {
   id: string;

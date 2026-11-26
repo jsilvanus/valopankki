@@ -185,6 +185,17 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                       {asset.isBrandAsset ? 'Kyllä (Virallinen)' : 'Ei'}
                     </span>
                   </div>
+                  {asset.photographer && (
+                    <div className="meta-kv-row">
+                      <span className="meta-kv-label">Valokuvaaja</span>
+                      <span
+                        className="meta-kv-value"
+                        style={{ fontWeight: 600, color: 'var(--color-navy)' }}
+                      >
+                        📷 {asset.photographer}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
 

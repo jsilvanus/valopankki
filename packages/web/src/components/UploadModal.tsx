@@ -1,23 +1,38 @@
 import React, { useState, useRef } from 'react';
-import { X, UploadCloud, FileCheck, AlertCircle, Sparkles, CheckCircle2 } from 'lucide-react';
+import {
+  X,
+  UploadCloud,
+  FileCheck,
+  AlertCircle,
+  Sparkles,
+  CheckCircle2,
+  PackageCheck,
+} from 'lucide-react';
 import type { Asset, AssetKind } from '../types.js';
+import { parseValoBundle } from '../utils/valoBundle.js';
 
 interface UploadModalProps {
   onClose: () => void;
   onUploadSuccess: (newAsset: Asset) => void;
   onUploadSubmit: (formData: FormData) => Promise<Asset>;
+  onValoBundleImported?: (assets: Asset[], bundleName: string) => void;
 }
 
 export const UploadModal: React.FC<UploadModalProps> = ({
   onClose,
   onUploadSuccess,
   onUploadSubmit,
+  onValoBundleImported,
 }) => {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [, setIsValoBundle] = useState(false);
+  const [importedBundleCount, setImportedBundleCount] = useState<number | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<AssetKind>('graphic');
   const [isBrandAsset, setIsBrandAsset] = useState(false);
+  const [isPersonal, setIsPersonal] = useState(false);
+  const [photographer, setPhotographer] = useState('');
   const [tags, setTags] = useState('');
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
@@ -26,10 +41,31 @@ export const UploadModal: React.FC<UploadModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileSelect = (file: File) => {
-    // Check format
-    const allowed = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp'];
+  const handleFileSelect = async (file: File) => {
     const name = file.name.toLowerCase();
+
+    // Check for .valo bundle package
+    if (name.endsWith('.valo') || name.endsWith('.zip')) {
+      try {
+        setIsUploading(true);
+        setErrorMessage(null);
+        const assets = await parseValoBundle(file);
+        setIsUploading(false);
+        setIsValoBundle(true);
+        setImportedBundleCount(assets.length);
+        if (onValoBundleImported) {
+          onValoBundleImported(assets, file.name);
+        }
+        return;
+      } catch (err: unknown) {
+        setIsUploading(false);
+        setErrorMessage(err instanceof Error ? err.message : 'Virhe .valo-paketin avaamisessa.');
+        return;
+      }
+    }
+
+    // Normal individual image
+    const allowed = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/webp'];
     const hasValidExt =
       name.endsWith('.svg') ||
       name.endsWith('.png') ||
@@ -38,7 +74,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       name.endsWith('.webp');
 
     if (!allowed.includes(file.type) && !hasValidExt) {
-      setErrorMessage('Vain SVG, PNG, JPEG ja WebP -tiedostot ovat tuettuja.');
+      setErrorMessage('Tuetut tiedostot: .valo (paketti), SVG, PNG, JPEG ja WebP.');
       return;
     }
 
@@ -94,6 +130,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     formData.append('title', title.trim());
     formData.append('kind', kind);
     formData.append('isBrandAsset', String(isBrandAsset));
+    formData.append('isPersonal', String(isPersonal));
+    if (photographer.trim()) {
+      formData.append('photographer', photographer.trim());
+    }
     formData.append('tags', tags);
 
     try {
@@ -132,7 +172,36 @@ export const UploadModal: React.FC<UploadModalProps> = ({
         </div>
 
         <div className="modal-body">
-          {successAsset ? (
+          {importedBundleCount !== null ? (
+            <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
+              <PackageCheck
+                size={56}
+                style={{ color: 'var(--color-gold)', margin: '0 auto 1rem' }}
+              />
+              <h3
+                style={{
+                  fontFamily: 'var(--font-serif)',
+                  color: 'var(--color-navy)',
+                  marginBottom: '0.5rem',
+                }}
+              >
+                .valo-paketti tuotu onnistuneesti!
+              </h3>
+              <p
+                style={{
+                  color: 'var(--color-text-secondary)',
+                  fontSize: '0.95rem',
+                  marginBottom: '1.5rem',
+                }}
+              >
+                Paketista tuotiin <strong>{importedBundleCount}</strong> aineistoa ja niiden
+                metatiedot Valopankkiin. Logot ja symbolit ovat heti käytettävissä.
+              </p>
+              <button type="button" className="btn btn-primary" onClick={onClose}>
+                Sulje ja tarkastele tuotuja logoja
+              </button>
+            </div>
+          ) : successAsset ? (
             <div style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>
               <CheckCircle2
                 size={56}
@@ -175,7 +244,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   type="file"
                   ref={fileInputRef}
                   style={{ display: 'none' }}
-                  accept=".svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp"
+                  accept=".valo,.zip,.svg,.png,.jpg,.jpeg,.webp,image/svg+xml,image/png,image/jpeg,image/webp"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
                     if (file) {
@@ -187,11 +256,11 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 <div className="dropzone-title">
                   {selectedFile
                     ? 'Vaihda valittu tiedosto'
-                    : 'Pudota tiedosto tähän tai klikkaa ja selaa'}
+                    : 'Pudota .valo-paketti tai kuvatiedosto tähän'}
                 </div>
                 <div className="dropzone-hint">
-                  Tuetut formaatit: SVG (vektori), PNG (läpinäkyvä), JPEG ja WebP. Enimmäiskoko 50
-                  MB.
+                  Tuetut formaatit: <strong>.valo</strong> (paketti manifestilla), SVG, PNG, JPEG ja
+                  WebP. Enimmäiskoko 50 MB.
                 </div>
 
                 {selectedFile && (
@@ -274,6 +343,34 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                 </div>
               </div>
 
+              <div className="form-group">
+                <label className="form-label" htmlFor="asset-photographer">
+                  Valokuvaaja / Tekijä (säilyy aina metatiedoissa)
+                </label>
+                <input
+                  id="asset-photographer"
+                  type="text"
+                  placeholder="Esim. Matti Meikäläinen / Riihimäen srk"
+                  value={photographer}
+                  onChange={(e) => setPhotographer(e.target.value)}
+                  className="form-input"
+                />
+              </div>
+
+              <div className="form-group" style={{ marginTop: '0.25rem' }}>
+                <label className="form-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={isPersonal}
+                    onChange={(e) => setIsPersonal(e.target.checked)}
+                  />
+                  <span>
+                    Tallenna henkilökohtaiseen <strong>Omat kuvat</strong> -osioon (ei siirry
+                    suoraan jaettuun Mediakirjastoon)
+                  </span>
+                </label>
+              </div>
+
               <div className="form-group" style={{ marginTop: '0.25rem' }}>
                 <label className="form-checkbox-row">
                   <input
@@ -286,7 +383,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       size={14}
                       style={{ display: 'inline', color: 'var(--color-gold)', marginRight: '4px' }}
                     />
-                    Merkitse viralliseksi brändiasetiksi (näytetään Brändikitti-näkymässä)
+                    Merkitse viralliseksi brändiasetiksi (näytetään Ilme-näkymässä)
                   </span>
                 </label>
               </div>

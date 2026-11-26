@@ -1,48 +1,107 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { Asset, BrandKit, UsageLog, ActiveTab } from './types.js';
-import {
-  fetchBrandKit,
-  fetchAssets,
-  fetchUsageLogs,
-  uploadAsset,
-  deleteAsset,
-  logCanvaUsage,
-} from './api.js';
-import { SAMPLE_BRAND_KIT, SAMPLE_ASSETS, SAMPLE_USAGE_LOGS } from './sampleData.js';
+import type { Asset, ActiveTab, LibraryViewMode, PersonalGroup, Collection } from './types.js';
+import { fetchAssets, uploadAsset, deleteAsset, logCanvaUsage } from './api.js';
+import { SAMPLE_ASSETS } from './sampleData.js';
+import { CURRENT_USER, INITIAL_PERSONAL_GROUPS } from './samplePersonalData.js';
+import { INITIAL_COLLECTIONS } from './sampleCollections.js';
+import { exportValoBundle } from './utils/valoBundle.js';
 import { Header } from './components/Header.js';
-import { BrandKitView } from './components/BrandKitView.js';
+import { OmatView } from './components/OmatView.js';
 import { MediaLibraryView } from './components/MediaLibraryView.js';
-import { UsageLogView } from './components/UsageLogView.js';
+import { IlmeView } from './components/IlmeView.js';
+import { HallintaView } from './components/HallintaView.js';
+import { CaptureBar } from './components/CaptureBar.js';
+import { CameraModal } from './components/CameraModal.js';
 import { AssetDetailModal } from './components/AssetDetailModal.js';
 import { UploadModal } from './components/UploadModal.js';
-import { TenantManagementView } from './components/TenantManagementView.js';
-import { Palette, Image as ImageIcon, History, Check, Building2 } from 'lucide-react';
+import { Check } from 'lucide-react';
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('brand-kit');
-  const [brandKit, setBrandKit] = useState<BrandKit>(SAMPLE_BRAND_KIT);
-  const [assets, setAssets] = useState<Asset[]>(SAMPLE_ASSETS);
-  const [usageLogs, setUsageLogs] = useState<UsageLog[]>(SAMPLE_USAGE_LOGS);
+  // Navigation: Omat | Kirjasto | Ilme | Hallinta
+  const [activeTab, setActiveTab] = useState<ActiveTab>('kirjasto');
+  const [libraryViewMode, setLibraryViewMode] = useState<LibraryViewMode>('cards');
+  const [omatViewMode, setOmatViewMode] = useState<LibraryViewMode>('cards');
 
+  // User & personal groups
+  const [currentUser] = useState(CURRENT_USER);
+  const [personalGroups, setPersonalGroups] = useState<PersonalGroup[]>(INITIAL_PERSONAL_GROUPS);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(
+    INITIAL_PERSONAL_GROUPS[0]?.id || null,
+  );
+  const [collections, setCollections] = useState<Collection[]>(INITIAL_COLLECTIONS);
+
+  // Asset data: merge sample assets with a few initial personal assets
+  const [assets, setAssets] = useState<Asset[]>(() => {
+    const personalSamples: Asset[] = [
+      {
+        id: 'asset-personal-001',
+        title: 'Messun ehtoollispöytä',
+        description: 'Kännykällä napattu valokuva sunnuntain messusta.',
+        format: 'jpeg',
+        kind: 'photo',
+        mimeType: 'image/jpeg',
+        fileName: 'ehtoollispyota.jpg',
+        fileSizeBytes: '542000',
+        width: 1920,
+        height: 1080,
+        isBrandAsset: false,
+        isPersonal: true,
+        personalGroupId: 'grp-general',
+        photographer: CURRENT_USER.name,
+        sequenceNumber: '001',
+        tags: ['messu', 'ehtoollinen', 'kännykkäkuva'],
+        status: 'published',
+        createdAt: '2026-11-26T10:00:00Z',
+        previewUrl:
+          'https://images.unsplash.com/photo-1544427920-c49ccfb85579?w=800&auto=format&fit=crop&q=80',
+      },
+      {
+        id: 'asset-personal-002',
+        title: 'Nuorten iltatee ja hartaus',
+        description: 'Nuortentilan sohvaryhmä ja kynttilät.',
+        format: 'jpeg',
+        kind: 'photo',
+        mimeType: 'image/jpeg',
+        fileName: 'nuortenilta.jpg',
+        fileSizeBytes: '430000',
+        width: 1920,
+        height: 1280,
+        isBrandAsset: false,
+        isPersonal: true,
+        personalGroupId: 'grp-general',
+        photographer: CURRENT_USER.name,
+        sequenceNumber: '002',
+        tags: ['nuoret', 'hartaus', 'ilta'],
+        status: 'published',
+        createdAt: '2026-11-26T14:15:00Z',
+        previewUrl:
+          'https://images.unsplash.com/photo-1511632765486-a01980e01a18?w=800&auto=format&fit=crop&q=80',
+      },
+    ];
+    return [...personalSamples, ...SAMPLE_ASSETS];
+  });
+
+  // Modals state
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
+  const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
 
+  // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
 
-  // Load data on mount
+  // Load backend data if available
   const loadData = useCallback(async () => {
     try {
-      const [bkData, assetsData, logsData] = await Promise.all([
-        fetchBrandKit(),
-        fetchAssets({}),
-        fetchUsageLogs(),
-      ]);
-      setBrandKit(bkData);
-      setAssets(assetsData.items);
-      setUsageLogs(logsData);
+      const assetsData = await fetchAssets({});
+      if (assetsData.items && assetsData.items.length > 0) {
+        setAssets((prev) => {
+          const personal = prev.filter((a) => a.isPersonal);
+          return [...personal, ...assetsData.items];
+        });
+      }
     } catch (err) {
-      console.warn('Using sample/local fallback data:', err);
+      console.warn('Using local sample data:', err);
     }
   }, []);
 
@@ -50,7 +109,6 @@ export function App() {
     loadData();
   }, [loadData]);
 
-  // Toast feedback helper
   const showToast = (message: string) => {
     setToastMessage(message);
     setTimeout(() => {
@@ -60,7 +118,7 @@ export function App() {
 
   const handleCopyText = (text: string, label: string) => {
     navigator.clipboard?.writeText(text);
-    showToast(`${label} kopioitu leikepöydälle: ${text}`);
+    showToast(`${label} kopioitu: ${text}`);
   };
 
   const handleCopyColor = (hex: string) => {
@@ -72,80 +130,197 @@ export function App() {
 
   const handleCanvaUse = (asset: Asset) => {
     logCanvaUsage(asset.id, asset.title, asset.format);
-    // Refresh usage logs
-    fetchUsageLogs().then(setUsageLogs);
   };
 
+  // Upload or Snap
   const handleUploadSubmit = async (formData: FormData): Promise<Asset> => {
-    const newAsset = await uploadAsset(formData);
-    setAssets((prev) => [newAsset, ...prev]);
-    showToast(`Asetti "${newAsset.title}" ladattu onnistuneesti!`);
-    return newAsset;
+    try {
+      const newAsset = await uploadAsset(formData);
+      setAssets((prev) => [newAsset, ...prev]);
+      showToast(`Asetti "${newAsset.title}" tallennettu!`);
+      return newAsset;
+    } catch {
+      // Local fallback creation
+      const title = (formData.get('title') as string) || 'Uusi kuva';
+      const isPersonal = formData.get('isPersonal') === 'true';
+      const photographer = (formData.get('photographer') as string) || currentUser.name;
+      const created: Asset = {
+        id: `asset-local-${Date.now()}`,
+        title,
+        format: 'jpeg',
+        kind: 'photo',
+        mimeType: 'image/jpeg',
+        fileName: 'uusi-kuva.jpg',
+        fileSizeBytes: '650000',
+        width: 1920,
+        height: 1080,
+        isBrandAsset: formData.get('isBrandAsset') === 'true',
+        isPersonal,
+        personalGroupId: isPersonal ? activeGroupId || undefined : undefined,
+        photographer,
+        sequenceNumber: String(assets.filter((a) => a.isPersonal).length + 1).padStart(3, '0'),
+        tags: ((formData.get('tags') as string) || '')
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        status: 'published',
+        createdAt: new Date().toISOString(),
+        previewUrl:
+          'https://images.unsplash.com/photo-1544427920-c49ccfb85579?w=800&auto=format&fit=crop&q=80',
+      };
+      setAssets((prev) => [created, ...prev]);
+      showToast(`Asetti "${created.title}" lisätty!`);
+      return created;
+    }
+  };
+
+  // Move from Personal (Omat) to Public Media Library (Kirjasto)
+  const handlePublishToLibrary = (asset: Asset) => {
+    setAssets((prev) =>
+      prev.map((a) => {
+        if (a.id === asset.id) {
+          return {
+            ...a,
+            isPersonal: false,
+            // Keep original photographer and uploader intact!
+            photographer: a.photographer || currentUser.name,
+          };
+        }
+        return a;
+      }),
+    );
+    showToast(
+      `Kuva "${asset.title}" siirretty seurakunnan Mediakirjastoon! Kuvaajatiedot säilytetty.`,
+    );
   };
 
   const handleDeleteAsset = async (id: string) => {
-    await deleteAsset(id);
+    try {
+      await deleteAsset(id);
+    } catch {
+      // Ignore if asset only exists in local sample state
+    }
     setAssets((prev) => prev.filter((a) => a.id !== id));
     setSelectedAsset(null);
     showToast('Asetti poistettu onnistuneesti.');
   };
 
+  // Shutter snap callback from live camera
+  const handleCameraCapture = (blob: Blob) => {
+    setIsLiveCameraOpen(false);
+    const file = new File([blob], `shutter-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append(
+      'title',
+      `Pikakuva #${String(assets.filter((a) => a.isPersonal).length + 1).padStart(3, '0')}`,
+    );
+    formData.append('kind', 'photo');
+    formData.append('isPersonal', 'true');
+    formData.append('photographer', currentUser.name);
+    handleUploadSubmit(formData);
+  };
+
+  const handleFilesFromCaptureBar = (files: File[]) => {
+    files.forEach((file, idx) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('title', file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
+      formData.append('kind', 'photo');
+      formData.append('isPersonal', 'true');
+      formData.append('photographer', currentUser.name);
+      setTimeout(() => {
+        handleUploadSubmit(formData);
+      }, idx * 100);
+    });
+  };
+
+  const counts = {
+    omat: assets.filter((a) => a.isPersonal).length,
+    kirjasto: assets.filter((a) => !a.isPersonal).length,
+  };
+
   return (
     <div className="app-shell">
-      {/* Top Header */}
+      {/* Top Navbar with 4 primary tabs: Omat | Kirjasto | Ilme | Hallinta */}
       <Header
+        activeTab={activeTab}
+        onSelectTab={setActiveTab}
         onOpenUpload={() => setIsUploadOpen(true)}
-        onOpenAdmin={() => setActiveTab('admin')}
+        user={currentUser}
+        counts={counts}
       />
-
-      {/* Navigation Tab Bar */}
-      <nav className="nav-tabs-bar" aria-label="Näkymävalitsin">
-        <div className="nav-tabs-container">
-          <button
-            type="button"
-            className={`nav-tab-button ${activeTab === 'brand-kit' ? 'active' : ''}`}
-            onClick={() => setActiveTab('brand-kit')}
-          >
-            <Palette size={18} />
-            <span>Brändikitti</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab-button ${activeTab === 'library' ? 'active' : ''}`}
-            onClick={() => setActiveTab('library')}
-          >
-            <ImageIcon size={18} />
-            <span>Mediakirjasto</span>
-            <span className="badge-count">{assets.length}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab-button ${activeTab === 'usage-logs' ? 'active' : ''}`}
-            onClick={() => setActiveTab('usage-logs')}
-          >
-            <History size={18} />
-            <span>Käyttöloki</span>
-            <span className="badge-count">{usageLogs.length}</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab-button ${activeTab === 'admin' ? 'active' : ''}`}
-            onClick={() => setActiveTab('admin')}
-          >
-            <Building2 size={18} />
-            <span>Ylläpito &amp; Ilmoitukset</span>
-          </button>
-        </div>
-      </nav>
 
       {/* Main Content Area */}
       <main className="main-content">
-        {activeTab === 'brand-kit' && (
-          <BrandKitView
-            brandKit={brandKit}
+        {activeTab === 'omat' && (
+          <OmatView
+            groups={personalGroups}
+            activeGroupId={activeGroupId}
+            onSelectGroup={setActiveGroupId}
+            assets={assets}
+            viewMode={omatViewMode}
+            onToggleViewMode={setOmatViewMode}
+            onSelectAsset={setSelectedAsset}
+            onPublishToLibrary={handlePublishToLibrary}
+            onDeleteAsset={handleDeleteAsset}
+            onCreateGroup={() => {
+              const name = prompt('Anna uuden kansion nimi:');
+              if (name && name.trim()) {
+                const newGrp: PersonalGroup = {
+                  id: `grp-${Date.now()}`,
+                  name: name.trim(),
+                  retentionHours: 72,
+                  itemCount: 0,
+                  createdAt: new Date().toISOString(),
+                };
+                setPersonalGroups((prev) => [...prev, newGrp]);
+                setActiveGroupId(newGrp.id);
+                showToast(`Kansio "${newGrp.name}" luotu!`);
+              }
+            }}
+            onOpenUpload={() => setIsUploadOpen(true)}
+          />
+        )}
+
+        {activeTab === 'kirjasto' && (
+          <MediaLibraryView
+            assets={assets}
+            collections={collections}
+            currentUser={currentUser}
+            onSelectAsset={setSelectedAsset}
+            onOpenUpload={() => setIsUploadOpen(true)}
+            viewMode={libraryViewMode}
+            onToggleViewMode={setLibraryViewMode}
+            onExportValoBundle={async (exportAssets, title) => {
+              try {
+                showToast(`Luodaan .valo-pakettia: "${title}"...`);
+                const blob = await exportValoBundle(exportAssets, title);
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `${title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.valo`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast(`Paketti "${a.download}" ladattu!`);
+              } catch (err: unknown) {
+                const msg = err instanceof Error ? err.message : String(err);
+                showToast(`Vienti epäonnistui: ${msg}`);
+              }
+            }}
+            onEditCollectionName={(collectionId, newName) => {
+              setCollections((prev) =>
+                prev.map((c) => (c.id === collectionId ? { ...c, name: newName } : c)),
+              );
+              showToast(`Kokoelman nimi päivitetty: "${newName}"`);
+            }}
+          />
+        )}
+
+        {activeTab === 'ilme' && (
+          <IlmeView
             assets={assets}
             onSelectAsset={setSelectedAsset}
             onCopyColor={handleCopyColor}
@@ -153,18 +328,9 @@ export function App() {
           />
         )}
 
-        {activeTab === 'library' && (
-          <MediaLibraryView
-            assets={assets}
-            onSelectAsset={setSelectedAsset}
-            onOpenUpload={() => setIsUploadOpen(true)}
-          />
-        )}
-
-        {activeTab === 'usage-logs' && <UsageLogView logs={usageLogs} />}
-
-        {activeTab === 'admin' && (
-          <TenantManagementView
+        {activeTab === 'hallinta' && (
+          <HallintaView
+            user={currentUser}
             onTenantChanged={() => {
               loadData();
             }}
@@ -172,6 +338,15 @@ export function App() {
           />
         )}
       </main>
+
+      {/* Persistent Mobile & Desktop Floating CaptureBar (ImageHost-style) */}
+      <CaptureBar
+        groups={personalGroups}
+        activeGroupId={activeGroupId}
+        onSelectGroup={setActiveGroupId}
+        onFilesSelected={handleFilesFromCaptureBar}
+        onOpenLiveCamera={() => setIsLiveCameraOpen(true)}
+      />
 
       {/* Asset Detail Modal */}
       {selectedAsset && (
@@ -188,14 +363,29 @@ export function App() {
       {isUploadOpen && (
         <UploadModal
           onClose={() => setIsUploadOpen(false)}
-          onUploadSuccess={() => {
-            // Asset is added in handleUploadSubmit
-          }}
+          onUploadSuccess={() => {}}
           onUploadSubmit={handleUploadSubmit}
+          onValoBundleImported={(importedAssets, bundleName) => {
+            setAssets((prev) => [...importedAssets, ...prev]);
+            showToast(
+              `Paketti "${bundleName}" tuotu onnistuneesti (${importedAssets.length} aineistoa)!`,
+            );
+          }}
         />
       )}
 
-      {/* Toast Notification */}
+      {/* Live WebRTC Camera Modal */}
+      {isLiveCameraOpen && (
+        <CameraModal
+          onClose={() => setIsLiveCameraOpen(false)}
+          onCapture={handleCameraCapture}
+          onFallbackToNativeInput={() => {
+            setIsLiveCameraOpen(false);
+          }}
+        />
+      )}
+
+      {/* Toast Feedback */}
       {toastMessage && (
         <div className="toast-container" role="status" aria-live="polite">
           <div className="toast">
