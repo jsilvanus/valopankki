@@ -35,14 +35,13 @@ Later phases introduce crowd-sourced volunteer photo contributions with in-perso
 - **Dedicated Canva Endpoints:** Clean `/api/canva/v1/` routes for asset browsing, fast thumbnail delivery, and high-resolution asset fetching with Canva CORS.
 - **Comprehensive Usage Logging & Notifications:** Track every asset use and Canva insertion; prepare notification hooks when assets are used.
 - **Tunnus OIDC Integration:** Native integration with the parish's self-hosted Tunnus identity provider, mapping `groups` claims directly to tenant organizations and access tiers.
-- **GDPR & Rights Management (Phase 2):** Rigorous consent management for identifiable people in religious settings (GDPR Art. 9) with instant withdrawal.
-- **Copyright Compensation (Phase 3):** Track photographer payments, tax withholding, and Finnish Incomes Register reporting.
+- **Externalized GDPR & Rights Vault Integration (Phase 2, ADR 0019):** Delegate depicted-person consents, paid appearance contracts, guardian/minor permissions, and creator copyright offers/counter-offers to `simple-gdpr-storage` (`deploy/gdpr`) via a zero-PII-transit REST + HMAC webhook contract.
+- **Per-Use Royalty Forwarding (Phase 3, ADR 0019):** Emit usage events from `AssetUsageLog` to `simple-gdpr-storage`, which houses encrypted payee tax/IBAN profiles and _Tulorekisteri_ / parish finance exports.
 - **Multi-Tenancy:** Secure PostgreSQL Row-Level Security (RLS) isolating each parish's workspace from day one.
 
-## 3. Non-Goals (Current Phase)
+## 3. Non-Goals (Architectural Boundaries)
 
-- **Subject Voice Consent Capture (Deferred to Phase 2)** — The initial MVP focuses on official brand assets, graphics, and approved parish media. Crowd-sourced photo uploads with in-person audio consent will follow in Phase 2.
-- **Photographer Tax Withholding & Payouts (Deferred to Phase 3)** — Tracking compensation and Incomes Register exports is deferred until volunteer crowdsourcing is active.
+- **Hosting Subject PII, Voice Consents, or Tax Profiles Inside Valopankki (Moved to `simple-gdpr-storage`, ADR 0019)** — Voice consent WAVs, subject/guardian PII, withdrawal portals, creator copyright negotiations, and encrypted _henkilötunnus_/IBAN profiles live exclusively in `dev/simple-gdpr-storage`.
 - **Video Processing** — All video transcoding and streaming remains out of scope for the image/graphics library.
 - **Public-Facing Storefront** — Valopankki is an authenticated, internal parish platform and Canva resource; there is no public stock photo portal.
 
@@ -115,7 +114,7 @@ User and role management, payment batch processing, consent audit, system config
 ### 5.4 Database
 
 - **PostgreSQL 16+** with enforced **Row-Level Security (RLS)** (ADR 0007)
-- Stores: organizations, members, multi-format assets, brand kits, collections, usage logs, consent records, templates
+- Stores: organizations, members, multi-format assets, normalized appearance bounding-box slots, cached non-PII clearance summaries, brand kits, collections, usage logs, templates (zero subject or payee PII per ADR 0019)
 
 ### 5.5 Image Processing & Multi-Variant Generation
 
@@ -255,76 +254,20 @@ Valopankki is designed as a **multi-tenant platform** from day one. This means m
 - Thumbnail generation (grid, detail, lightbox sizes)
 - Watermarked preview generation (for priced images)
 
-### 6.3 Consent Module (GDPR)
+### 6.3 Externalized Rights & GDPR Consent Integration (`simple-gdpr-storage`, ADR 0019)
 
-This is the legally critical core of the application. Photos at church events may reveal religious affiliation, triggering GDPR Art. 9 requirements for **explicit consent**.
+> **Decoupled Architecture:** All GDPR consents (voice WAV & web), minor/guardian permissions, non-opt-out model/appearance contracts, and bidirectional multi-asset creator copyright offers/counter-offers are hosted by **`simple-gdpr-storage`** (`jsilvanus/simple-gdpr-storage` / `riksunsrk/gdpr`). See `dev/simple-gdpr-storage/PLAN.md` and `openapi/openapi.yaml` for full Vault specifications.
 
-#### Guided Wizard Flow
+Valopankki integrates strictly as a **zero-PII-transit client**:
 
-Not a form — a step-by-step conversation, plain Finnish language, mobile-friendly.
-
-1. "Are there identifiable people in this photo?" → Yes / No
-2. "Let's get permission from each person. Who is the first person?" → Enter name
-3. "Is [name] here with you right now?"
-   - **Yes** → Voice consent path
-   - **No** → Email consent path
-4. "Anyone else in the photo?" → Yes (repeat) / No (done)
-
-#### Voice Consent Path (on-the-spot at events)
-
-- App displays consent text on screen in plain Finnish
-- Subject reads aloud, or photographer reads and subject verbally confirms
-- Audio recorded via MediaRecorder API in browser
-- Stored as **WAV** in S3 (legally defensible as unedited)
-- Metadata links recording to image and person
-
-#### Email Consent Path
-
-- Photographer enters subject's name and email
-- System sends consent form with full GDPR-required information
-- Subject consents via form: checkbox + typed name, timestamped with IP
-- Reminder email at 3 days
-- After 14 days without response: uploader notified, image stays in draft
-
-#### Consent Text Must Include
-
-- Purpose: church communications (social media, website, printed materials)
-- Data controller: parish name and contact
-- **Religious context disclosure**: "These images will be used in communications by the Evangelical Lutheran Church of Finland, which may reveal your participation in religious activities."
-- Specific channels the image may be used in
-- Expiration date
-- Right to withdraw at any time
-- Contact information for withdrawal and DPO
-- How to exercise rights under GDPR
-
-#### Consent Record Stores
-
-- Subject name and contact
-- Image reference
-- Allowed channels
-- Timestamp of consent
-- Method (voice recording S3 reference / email form submission)
-- Consent text version used
-- Expiration date
-- Unique withdrawal token / link
-
-#### Withdrawal
-
-- Every consent communication includes a unique withdrawal link
-- Withdrawal is immediate — image is pulled from the library
-- Curator and uploader are notified
-- If any one subject withdraws, the image is removed entirely
-
-#### Expiration
-
-- Background job monitors consent expiration dates
-- 30 days before expiration: notify uploader
-- On expiration: image removed from library, uploader and admin notified
-- Option to request consent renewal via email
-
-#### Consent Text Versioning
-
-Store which version of the consent text was used for each record. Changes to the text do not invalidate past consents, but new consents use the current version.
+1. **Batch Target & Appearance Slot Registration (`POST /api/v1/targets/batch`):**
+   - When `1..N` photos or graphics are uploaded, Valopankki registers opaque `externalId`s, SHA-256 hashes, and normalized human-reviewed bounding-box slot IDs (`externalSlotRef`, ADR 0005).
+2. **Browser-Direct Capture & Offer Sessions (`POST /api/v1/sessions`):**
+   - Valopankki generates short-lived presigned preview URLs and opens/redirects to `gdpr.riihimaenseurakunta.fi` (`/c/:token` or `/o/:token`) so contributors, depicted people, or guardians toggle individual photos, verify via OTP/voice, and sign directly in the Vault.
+3. **Cached Summary + Fail-Closed Pre-Delivery Check (`POST /api/v1/clearances/evaluate`):**
+   - Valopankki caches non-PII summary fields (`clearance_status`, `cleared_channels`, `credit_line`, `usable_until`) for fast library/Canva grid filtering, and performs a synchronous fail-closed clearance check immediately before high-resolution downloads or `/api/canva/v1/assets/:id/use`.
+4. **HMAC Withdrawal & Agreement Webhooks:**
+   - On `permission.withdrawn` or `permission.expired`, Valopankki immediately deactivates affected assets/channels (`status = 'withdrawn'`) and returns an auditable acknowledgement receipt to `simple-gdpr-storage`.
 
 ### 6.4 Curator Dashboard
 
@@ -473,69 +416,15 @@ Year-end email (January):
 - Warm, appreciative tone
 - For photographers: annual total for tax reference
 
-### 6.8 Payment / Compensation Module
+### 6.8 Copyright Offers & Compensation Integration (`simple-gdpr-storage`, ADR 0019)
 
-#### Legal Framework
+> **Decoupled Vault Boundary:** Unilateral creator offers, counter-offers (_vastatarjous_), encrypted payee profiles (_henkilötunnus_, IBAN, tax card withholding %), payable obligations, and Finnish Incomes Register (_Tulorekisteri_) export batches live in **`simple-gdpr-storage`** (`ADR 0003`, `ADR 0007` in `dev/simple-gdpr-storage`).
 
-Copyright compensation payments ("käyttökorvaus") under Finnish tax law:
+Valopankki's role in copyright compensation is strictly non-PII:
 
-- The parish **must withhold tax** (ennakonpidätys) from each payment
-- The photographer must provide a **tax card for copyright compensation** or accept the default 60% withholding rate
-- Payments must be **reported to the Incomes Register** (tulorekisteri)
-- **No social security contributions** are required (not salary)
-- **VAT-exempt** — copyright royalties are outside the scope of VAT regardless of amount
-- The photographer's **personal ID** (henkilötunnus) is required for Incomes Register reporting
-
-#### Photographer Registration (when first setting a price)
-
-Collect:
-
-- Full legal name
-- Personal ID (henkilötunnus) — stored encrypted
-- IBAN
-- Tax card information (or explicit acceptance of 60% default rate)
-
-Explain clearly in plain Finnish:
-
-- The parish is legally required to withhold tax and report to the Incomes Register
-- Copyright compensation does not accrue pension or social security benefits
-- No VAT is charged on copyright compensation
-
-#### Suggested Pricing
-
-Help photographers who don't know what to charge:
-
-- Social-only use: €5–15 suggested
-- Web use: €10–25 suggested
-- Print use: €15–50 suggested
-- These are suggestions only — photographer sets the actual price
-
-#### Per-Use Tracking
-
-- Each download/use of a priced image creates a usage log entry with the price at time of use
-- Amounts accumulate per photographer
-
-#### Payout Processing (admin, monthly or quarterly)
-
-- Calculate tax withholding per photographer based on tax card rate
-- Generate payment batch:
-  - Net amount (after withholding) → photographer's IBAN
-  - Withheld tax → Tax Administration
-- Generate Incomes Register report data (CSV or API-compatible)
-- Admin reviews and confirms before execution
-- Church accounting processes the actual bank transfers and Incomes Register submission
-
-#### Minimum Payout Threshold
-
-- Suggested €50 — amounts below accumulate to next period
-- Photographer can see pending balance at any time
-- All accumulated amounts are paid out at year-end regardless of threshold
-
-#### Annual Tax Summary
-
-- Generate per-photographer annual total
-- Email to photographer in January
-- Available in photographer dashboard for download
+1. **Offer / Counter-Offer Launch:** Contributors sign multi-asset offers (`free`, `bundle_flat_fee`, `per_selected_item`, or `per_use_royalty`) in `simple-gdpr-storage`; parish curators accept or counter-offer via the Vault.
+2. **Attribution & Conditions Passthrough:** Valopankki displays the creator's mandatory `credit_line` and `usable_until` returned by `simple-gdpr-storage` clearance assertions.
+3. **Per-Use Royalty Events:** When an asset with `per_use_royalty` terms is downloaded or inserted in Canva, Valopankki's `AssetUsageLog` forwards an idempotent usage event to `simple-gdpr-storage` so the Vault can accrue the payable obligation.
 
 ### 6.9 Canva Plugin
 
@@ -617,21 +506,18 @@ Help photographers who don't know what to charge:
 
 ### User
 
-| Field              | Type               | Notes                                  |
-| ------------------ | ------------------ | -------------------------------------- |
-| id                 | UUID               | Primary key                            |
-| name               | string             | Display name                           |
-| email              | string             | Unique, globally                       |
-| credit_name        | string             | Optional, for photo credits            |
-| personal_id        | string (encrypted) | Henkilötunnus, for tax reporting       |
-| bank_iban          | string (encrypted) | For payments                           |
-| tax_card_rate      | decimal            | Withholding %, null = 60% default      |
-| auth_method        | enum               | magic_link, microsoft_sso, google      |
-| notification_prefs | jsonb              | Email notification settings            |
-| is_super_admin     | boolean            | Platform-level admin (can create orgs) |
-| created_at         | timestamp          |                                        |
+| Field              | Type      | Notes                                  |
+| ------------------ | --------- | -------------------------------------- |
+| id                 | UUID      | Primary key                            |
+| name               | string    | Display name                           |
+| email              | string    | Unique, globally                       |
+| credit_name        | string    | Optional, for photo credits            |
+| auth_method        | enum      | tunnus_oidc                            |
+| notification_prefs | jsonb     | Email notification settings            |
+| is_super_admin     | boolean   | Platform-level admin (can create orgs) |
+| created_at         | timestamp |                                        |
 
-> Financial fields (personal_id, bank_iban, tax_card_rate) are global to the user, not per-org. A photographer has one bank account regardless of which parishes they contribute to.
+> Sensitive payee fields (`henkilötunnus`, `bank_iban`, `tax_card_rate`) live exclusively in `simple-gdpr-storage` (`PayeeFinancialProfile`, ADR 0019), never on Valopankki's `User` table.
 
 ### Event
 
@@ -721,24 +607,18 @@ Help photographers who don't know what to charge:
 | notified_at        | timestamp (nullable) | When creator/curator was alerted               |
 | timestamp          | timestamp            | Default `now()`                                |
 
-### ConsentRecord
+### AssetClearanceCache _(Non-PII Summary Synced from `simple-gdpr-storage`, ADR 0019)_
 
-| Field                | Type                 | Notes                                |
-| -------------------- | -------------------- | ------------------------------------ |
-| id                   | UUID                 | Primary key                          |
-| image_id             | UUID                 | FK → Image                           |
-| subject_name         | string               |                                      |
-| subject_email        | string (nullable)    |                                      |
-| method               | enum                 | voice, email                         |
-| status               | enum                 | pending, granted, withdrawn, expired |
-| s3_voice_key         | string (nullable)    | WAV recording reference              |
-| consent_text_version | integer              | Which version was used               |
-| granted_at           | timestamp (nullable) |                                      |
-| expires_at           | timestamp            |                                      |
-| withdrawn_at         | timestamp (nullable) |                                      |
-| withdrawal_token     | string               | Unique, for withdrawal URL           |
-| ip_address           | string (nullable)    | For email consent                    |
-| created_at           | timestamp            |                                      |
+| Field            | Type                 | Notes                                                        |
+| ---------------- | -------------------- | ------------------------------------------------------------ |
+| asset_id         | UUID                 | PK / FK → Asset                                              |
+| overall_status   | enum                 | cleared, cleared_with_conditions, pending, denied, withdrawn |
+| ip_status        | string               | Cached IP grant status from `simple-gdpr-storage`            |
+| people_status    | string               | Cached depicted-person permission status                     |
+| cleared_channels | text[]               | Channels currently cleared for fast grid filtering           |
+| credit_line      | string (nullable)    | Mandatory creator attribution returned by Vault              |
+| usable_until     | timestamp (nullable) | Earliest IP or permission expiration timestamp               |
+| updated_at       | timestamp            | Updated via HMAC webhook or sync evaluation                  |
 
 ### Brief
 
@@ -776,22 +656,7 @@ Help photographers who don't know what to charge:
 | asset_id      | UUID      | FK → Asset      |
 | added_at      | timestamp |                 |
 
-### Payment
-
-| Field                     | Type                 | Notes                    |
-| ------------------------- | -------------------- | ------------------------ |
-| id                        | UUID                 | Primary key              |
-| org_id                    | UUID                 | FK → Organization        |
-| uploader_id               | UUID                 | FK → User                |
-| gross_amount              | decimal              | Before tax               |
-| tax_withheld              | decimal              |                          |
-| net_amount                | decimal              | After tax                |
-| status                    | enum                 | pending, processed, paid |
-| period                    | string               | e.g., "2026-Q1"          |
-| processed_at              | timestamp (nullable) |                          |
-| paid_at                   | timestamp (nullable) |                          |
-| reference                 | string (nullable)    | Bank transfer reference  |
-| incomes_register_reported | boolean              |                          |
+> **Moved to `simple-gdpr-storage` (ADR 0019):** `Payment` / `PayableObligation` and `ConsentTextVersion` / `DocumentTemplateVersion` now live in `dev/simple-gdpr-storage/docs/data-model.md`.
 
 ### Template
 
@@ -822,21 +687,9 @@ Help photographers who don't know what to charge:
 | read         | boolean         |                                                     |
 | created_at   | timestamp       |                                                     |
 
-### ConsentTextVersion
-
-| Field      | Type            | Notes                                                         |
-| ---------- | --------------- | ------------------------------------------------------------- |
-| id         | integer         | Auto-increment                                                |
-| org_id     | UUID            | FK → Organization (each org can customize their consent text) |
-| text_fi    | text            | Finnish consent text                                          |
-| text_en    | text (nullable) | English version                                               |
-| active     | boolean         | Currently used version                                        |
-| created_at | timestamp       |                                                               |
-| created_by | UUID            | FK → User                                                     |
-
 ---
 
-## 8. GDPR Compliance Checklist
+## 8. GDPR & Rights Vault Boundary Checklist (ADR 0019)
 
 - [ ] Privacy policy specific to this service (Finnish and English)
 - [ ] Data processing record (Art. 30) — **per organization** (each org is its own data controller)

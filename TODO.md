@@ -12,8 +12,8 @@ Work is organized into parallel tracks, but dependencies take precedence over pa
 - 📷 Upload & Processing — Multi-variant generation (`piprogram` style: thumbnail, canonical resolutions), S3 storage
 - 🖼️ Canva Integration — Dedicated `/api/canva/v1/` endpoints (catalog, thumbnails, high-res assets, CORS)
 - 📊 Usage & Notifications — Immutable asset usage log (`AssetUsageLog`), download tracking, notification hooks
-- 📜 Consent & Crowdsourcing — Voice consent, email consent, withdrawal, event upload (Phase 2)
-- 💰 Payments — Copyright compensation, tax, Incomes Register reporting (Phase 3)
+- 📜 Rights & Consent Vault Integration — Externalized contract with `simple-gdpr-storage` (`gdpr`) for multi-asset offers/counter-offers, GDPR consents, contracts, and withdrawal webhooks (Phase 2)
+- 💰 Per-Use Royalty Signals — Emit usage events to `simple-gdpr-storage` for per-use compensation accounting (Phase 3)
 
 ### Dependency order
 
@@ -183,43 +183,42 @@ Remaining decisions:
 
 ---
 
-## Phase 2 — Crowdsourced Photography, GDPR Consent & Curator Review
+## Phase 2 — Crowdsourced Photography, Curator Review & `simple-gdpr-storage` Integration
 
-> **Goal:** Layer volunteer photo contributions, in-person voice consent, subject email consent, withdrawal workflows, and curator quality review on top of the established media library.
+> **Goal:** Layer volunteer/contributor batch uploads, curator quality review, and zero-PII-transit integration with `dev/simple-gdpr-storage` (`deploy/gdpr`, ADR 0019) on top of the Phase 1 media library. Subject PII, voice WAVs, guardian permissions, creator offers/counter-offers, and payee profiles live exclusively in `simple-gdpr-storage`.
 
-### 📷 Events & Volunteer Upload
+### 📷 Events, Batch Upload & Appearance Bounds
 
 - [ ] Public event upload pages with QR code entry
-- [ ] Frictionless mobile upload flow for volunteers
-- [ ] Identifiable-people toggle and subject metadata entry
+- [ ] Frictionless batch upload flow for volunteers and photographers
+- [ ] Identifiable-people toggle and human-verified normalized appearance bounding boxes (`externalSlotRef`, ADR 0005)
+- [ ] Short-lived presigned preview URL generator so `simple-gdpr-storage` can render scene previews during signing without duplicating media
 
-### 📜 GDPR Consent Module (Art. 9 Religious Context)
+### 🔗 `simple-gdpr-storage` API & Webhook Client (ADR 0019)
 
-- [ ] In-person voice consent recorder (Mobile Web MediaRecorder)
-- [ ] Email consent token dispatch and verification flow
-- [ ] Public consent withdrawal portal (`/consent/withdraw/:token`) with immediate fail-closed asset deactivation
-- [ ] Consent text versioning per organization
-- [ ] Consent expiration and renewal notifications
+- [ ] Batch target & appearance-slot registration client (`POST /api/v1/targets/batch`)
+- [ ] Browser-direct session launcher (`POST /api/v1/sessions`) for multi-asset creator offers, GDPR consents, and paid shoot contracts
+- [ ] Cached non-PII clearance fields on `Asset` (`clearance_status`, `cleared_channels`, `credit_line`, `usable_until`)
+- [ ] Synchronous fail-closed pre-delivery check (`POST /api/v1/clearances/evaluate`) before high-res download and `/api/canva/v1/assets/:id/use` (ADR 0012)
+- [ ] Inbound HMAC-SHA256 webhook receiver (`/api/internal/v1/gdpr-webhooks`) handling `agreement.formed`, `clearance.updated`, `permission.withdrawn`, and `permission.expired` with auditable ack receipts
 
 ### 🛡️ Curator Review Queue
 
-- [ ] Review queue API and UI
-- [ ] Approve / reject workflow with feedback to uploaders
+- [ ] Review queue API and UI (showing cached IP & subject clearance state + link to `simple-gdpr-storage` offer/counter-offer view)
+- [ ] Approve / reject media quality workflow with feedback to uploaders
 - [ ] Quality tagging and metadata enrichment
 
-**Phase 2 deliverable:** Complete crowdsourcing and photo-subject GDPR consent workflow feeding approved photos into the Phase 1 media library.
+**Phase 2 deliverable:** Complete crowdsourcing and curator workflow integrated with `simple-gdpr-storage` via OpenAPI + HMAC webhooks, keeping Valopankki 100% free of subject and tax PII.
 
 ---
 
-## Phase 3 — Copyright Compensation & Payments
+## Phase 3 — Per-Use Licensing Signals & Collections
 
-> **Goal:** Track photo compensation (_käyttökorvaus_) for amateur photographers, Finnish tax withholding, and Incomes Register reporting.
+> **Goal:** Forward priced-asset usage events from `AssetUsageLog` to `simple-gdpr-storage` (which owns encrypted `PayeeFinancialProfile`, _käyttökorvaus_ obligations, and _Tulorekisteri_ exports per ADR 0019).
 
-- [ ] Sensitive financial profile (`PhotographerFinancialProfile`) with encrypted tax and bank details
-- [ ] Copyright compensation calculation based on `AssetUsageLog`
-- [ ] Tax withholding calculation (tax card or default 60%)
-- [ ] Parish accounting export format and Incomes Register (tulorekisteri) batch summaries
-- [ ] Payout tracking, minimum payout thresholds, and year-end distributions
+- [ ] Emit idempotent `asset.used` royalty events to `simple-gdpr-storage` when `per_use_royalty` assets are consumed
+- [ ] Display mandatory `credit_line` and `usable_until` conditions from clearance assertions in Web UI, MCP, and Canva sidebar
+- [ ] Priced-asset watermarked preview variants for marketplace browsing
 
 ---
 
