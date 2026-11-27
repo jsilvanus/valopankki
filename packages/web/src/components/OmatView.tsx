@@ -1,5 +1,5 @@
 import React from 'react';
-import { Upload, Trash2, Share2, Camera, Folder } from 'lucide-react';
+import { Upload, Trash2, Share2, Camera, Folder, Clock, RotateCcw } from 'lucide-react';
 import type { Asset, PersonalGroup, LibraryViewMode } from '../types.js';
 
 interface OmatViewProps {
@@ -9,6 +9,10 @@ interface OmatViewProps {
   assets: Asset[];
   viewMode: LibraryViewMode;
   onToggleViewMode: (mode: LibraryViewMode) => void;
+  showDeleted: boolean;
+  onToggleShowDeleted: (show: boolean) => void;
+  onUpdateGroupRetention: (groupId: string, retentionHours: number) => void;
+  onRestoreAsset: (asset: Asset) => void;
   onSelectAsset: (asset: Asset) => void;
   onPublishToLibrary: (asset: Asset) => void;
   onDeleteAsset: (id: string) => void;
@@ -23,14 +27,22 @@ export const OmatView: React.FC<OmatViewProps> = ({
   assets,
   viewMode,
   onToggleViewMode,
+  showDeleted,
+  onToggleShowDeleted,
+  onUpdateGroupRetention,
+  onRestoreAsset,
   onSelectAsset,
   onPublishToLibrary,
   onDeleteAsset,
   onCreateGroup,
   onOpenUpload,
 }) => {
+  const activeGroup = groups.find((g) => g.id === activeGroupId) || groups[0];
   const groupAssets = assets.filter(
-    (a) => a.isPersonal && (!activeGroupId || a.personalGroupId === activeGroupId),
+    (a) =>
+      a.isPersonal &&
+      (!activeGroupId || a.personalGroupId === activeGroupId) &&
+      (showDeleted ? true : a.status !== 'pending_deletion'),
   );
 
   return (
@@ -65,6 +77,39 @@ export const OmatView: React.FC<OmatViewProps> = ({
         </div>
 
         <div className="view-mode-toggles">
+          {activeGroup && (
+            <label
+              className="view-mode-btn"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+              title="Kansion oletussäilytysaika"
+            >
+              <Clock size={14} />
+              <select
+                aria-label="Kansion säilytysaika"
+                value={activeGroup.retentionHours}
+                onChange={(e) => onUpdateGroupRetention(activeGroup.id, Number(e.target.value))}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'inherit',
+                  font: 'inherit',
+                }}
+              >
+                <option value={24}>24 h</option>
+                <option value={72}>72 h (3 pv)</option>
+                <option value={168}>168 h (7 pv)</option>
+                <option value={720}>720 h (30 pv)</option>
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            className={`view-mode-btn ${showDeleted ? 'active' : ''}`}
+            onClick={() => onToggleShowDeleted(!showDeleted)}
+            title="Näytä vanhentuneet ja piilotetut kuvat"
+          >
+            {showDeleted ? 'Piilota poistetut' : 'Näytä poistetut'}
+          </button>
           <button
             type="button"
             className={`view-mode-btn ${viewMode === 'cards' ? 'active' : ''}`}
@@ -162,18 +207,33 @@ export const OmatView: React.FC<OmatViewProps> = ({
                   <span>{asset.width && asset.height ? `${asset.width}×${asset.height}` : ''}</span>
                 </div>
                 <div className="asset-card-actions">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline-gold"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onPublishToLibrary(asset);
-                    }}
-                    title="Siirrä seurakunnan Mediakirjastoon (kuvaajatieto säilyy)"
-                  >
-                    <Share2 size={14} />
-                    <span>Siirrä Mediakirjastoon</span>
-                  </button>
+                  {asset.status === 'pending_deletion' ? (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-gold"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRestoreAsset(asset);
+                      }}
+                      title="Palauta kuva takaisin aktiiviseksi"
+                    >
+                      <RotateCcw size={14} />
+                      <span>Palauta (Vanhentunut)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-gold"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onPublishToLibrary(asset);
+                      }}
+                      title="Siirrä seurakunnan Mediakirjastoon (kuvaajatieto säilyy)"
+                    >
+                      <Share2 size={14} />
+                      <span>Siirrä Mediakirjastoon</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost-danger"

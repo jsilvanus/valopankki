@@ -156,4 +156,93 @@ describe('Personal Groups & Omat Capture Workspace', () => {
       true,
     );
   });
+
+  it('soft-deletes expired personal assets, hides them by default, and exposes them via includeDeleted/restore', async () => {
+    // Update group default retention to 24h
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/personal/groups/${createdGroupId}`,
+      headers: { authorization: USER_A_AUTH },
+      payload: { retentionHours: 24 },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json().retentionHours).toBe(24);
+
+    // Upload another personal capture (inherits 24h retention from group)
+    const boundary = '----ValopankkiRetentionBoundary';
+    const payload = Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="title"\r\n\r\nVanheneva kuva\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="kind"\r\n\r\nphoto\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="isPersonal"\r\n\r\ntrue\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="personalGroupId"\r\n\r\n${createdGroupId}\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="expire.png"\r\nContent-Type: image/png\r\n\r\n`,
+      ),
+      TINY_PNG,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const uploadRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/assets/upload',
+      headers: {
+        authorization: USER_A_AUTH,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload,
+    });
+    expect(uploadRes.statusCode).toBe(200);
+    const expiredAsset = uploadRes.json();
+    expect(expiredAsset.retentionHours).toBe(24);
+
+    // Backdate createdAt by 48 hours so retention has elapsed
+    await prisma.asset.update({
+      where: { id: expiredAsset.id },
+      data: { createdAt: new Date(Date.now() - 48 * 3600_000) },
+    });
+
+    try {
+      // Default personal listing hides soft-deleted item
+      const defaultList = await app.inject({
+        method: 'GET',
+        url: '/api/v1/assets?isPersonal=true',
+        headers: { authorization: USER_A_AUTH },
+      });
+      expect(defaultList.statusCode).toBe(200);
+      expect(defaultList.json().items.some((a: { id: string }) => a.id === expiredAsset.id)).toBe(
+        false,
+      );
+
+      // Filter with includeDeleted=true finds it with status pending_deletion
+      const deletedList = await app.inject({
+        method: 'GET',
+        url: '/api/v1/assets?isPersonal=true&includeDeleted=true',
+        headers: { authorization: USER_A_AUTH },
+      });
+      expect(deletedList.statusCode).toBe(200);
+      const found = deletedList.json().items.find((a: { id: string }) => a.id === expiredAsset.id);
+      expect(found).toBeDefined();
+      expect(found.status).toBe('pending_deletion');
+
+      // Restore brings it back to published
+      const restoreRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/assets/${expiredAsset.id}/restore`,
+        headers: { authorization: USER_A_AUTH },
+      });
+      expect(restoreRes.statusCode).toBe(200);
+      expect(restoreRes.json().status).toBe('published');
+
+      const afterRestore = await app.inject({
+        method: 'GET',
+        url: '/api/v1/assets?isPersonal=true',
+        headers: { authorization: USER_A_AUTH },
+      });
+      expect(afterRestore.json().items.some((a: { id: string }) => a.id === expiredAsset.id)).toBe(
+        true,
+      );
+    } finally {
+      await prisma.asset.delete({ where: { id: expiredAsset.id } }).catch(() => {});
+    }
+  });
 });

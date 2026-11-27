@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { prisma } from '../db.js';
+import { sweepExpiredPersonalAssets } from '../services/personalRetention.js';
 
 export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // GET /api/v1/personal/groups — List current user's personal capture groups
@@ -15,6 +16,7 @@ export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
     },
     async (request) => {
       const auth = request.auth!;
+      await sweepExpiredPersonalAssets(auth.orgId, auth.userId);
       const groups = await prisma.personalGroup.findMany({
         where: { userId: auth.userId },
         orderBy: { createdAt: 'asc' },
@@ -22,7 +24,7 @@ export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
           _count: {
             select: {
               assets: {
-                where: { isPersonal: true, status: { not: 'pending_deletion' } },
+                where: { isPersonal: true, status: 'published' },
               },
             },
           },

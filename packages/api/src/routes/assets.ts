@@ -10,6 +10,7 @@ import {
 } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
+import { sweepExpiredPersonalAssets } from '../services/personalRetention.js';
 
 export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Public/viewer access for browsing
@@ -29,6 +30,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             isBrandAsset: { type: 'boolean' },
             isPersonal: { type: 'boolean' },
             personalGroupId: { type: 'string' },
+            includeDeleted: { type: 'boolean' },
+            status: { type: 'string' },
             collectionId: { type: 'string' },
             page: { type: 'integer', default: 1 },
             limit: { type: 'integer', default: 24 },
@@ -45,6 +48,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         isBrandAsset?: boolean | string;
         isPersonal?: boolean | string;
         personalGroupId?: string;
+        includeDeleted?: boolean | string;
+        status?: string;
         collectionId?: string;
         page?: number;
         limit?: number;
@@ -53,12 +58,24 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const page = Math.max(1, Number(q.page) || 1);
       const limit = Math.min(100, Math.max(1, Number(q.limit) || 24));
       const skip = (page - 1) * limit;
+      const wantPersonal = q.isPersonal === true || q.isPersonal === 'true';
+
+      if (wantPersonal) {
+        await sweepExpiredPersonalAssets(auth.orgId, auth.userId);
+      }
 
       return await withTenant(auth.orgId, async (tx) => {
-        const wantPersonal = q.isPersonal === true || q.isPersonal === 'true';
+        const wantDeleted = q.includeDeleted === true || q.includeDeleted === 'true';
+        const statusFilter =
+          wantPersonal && q.status === 'pending_deletion'
+            ? 'pending_deletion'
+            : wantPersonal && wantDeleted
+              ? { in: ['published', 'pending_deletion'] }
+              : 'published';
+
         const where: Record<string, unknown> = {
           orgId: auth.orgId,
-          status: 'published',
+          status: statusFilter,
           isPersonal: wantPersonal,
         };
 
@@ -152,26 +169,29 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const retentionHoursRaw = fields.retentionHours?.value
         ? Number(fields.retentionHours.value)
         : null;
-      const retentionHours =
-        retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
-          ? Math.floor(retentionHoursRaw)
-          : isPersonal
-            ? 72
-            : null;
       const tags = fields.tags?.value
         ? fields.tags.value.split(',').map((t) => t.trim().toLowerCase())
         : [];
 
       const createdAsset = await withTenant(auth.orgId, async (tx) => {
         let validGroupId: string | null = null;
+        let groupRetentionHours: number | null = null;
         if (isPersonal && requestedGroupId) {
           const group = await tx.personalGroup.findFirst({
             where: { id: requestedGroupId, userId: auth.userId },
           });
           if (group) {
             validGroupId = group.id;
+            groupRetentionHours = group.retentionHours;
           }
         }
+
+        const effectiveRetentionHours =
+          retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
+            ? Math.floor(retentionHoursRaw)
+            : isPersonal
+              ? (groupRetentionHours ?? 72)
+              : null;
 
         let sequenceNumber: string | null = null;
         if (isPersonal) {
@@ -198,7 +218,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             isPersonal,
             photographer,
             sequenceNumber,
-            retentionHours,
+            retentionHours: effectiveRetentionHours,
             tags,
             status: 'published',
           },
@@ -549,6 +569,57 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             channel: 'omat_publish',
           },
         }).catch(() => {});
+
+        return {
+          ...updated,
+          fileSizeBytes: updated.fileSizeBytes.toString(),
+          variants: updated.variants.map((v) => ({
+            ...v,
+            fileSizeBytes: v.fileSizeBytes.toString(),
+          })),
+        };
+      });
+    },
+  );
+
+  // POST /api/v1/assets/:id/restore — Restore a soft-deleted personal capture
+  app.post(
+    '/:id/restore',
+    {
+      preHandler: [requireAuth('all', 'uploader')],
+      schema: {
+        description: 'Restore a soft-deleted personal asset back to published status',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+
+        if (!asset || !asset.isPersonal || asset.uploaderId !== auth.userId) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        const updated = await tx.asset.update({
+          where: { id },
+          data: {
+            status: 'published',
+            deletedAt: null,
+            retentionHours: null,
+          },
+          include: { variants: true },
+        });
 
         return {
           ...updated,

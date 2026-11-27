@@ -69,6 +69,8 @@ export async function fetchAssets(params: {
   isBrandAsset?: boolean;
   isPersonal?: boolean;
   personalGroupId?: string;
+  includeDeleted?: boolean;
+  status?: string;
 }): Promise<{ items: Asset[]; total: number }> {
   try {
     const query = new URLSearchParams();
@@ -78,6 +80,9 @@ export async function fetchAssets(params: {
     if (params.isBrandAsset !== undefined) query.set('isBrandAsset', String(params.isBrandAsset));
     if (params.isPersonal !== undefined) query.set('isPersonal', String(params.isPersonal));
     if (params.personalGroupId) query.set('personalGroupId', params.personalGroupId);
+    if (params.includeDeleted !== undefined)
+      query.set('includeDeleted', String(params.includeDeleted));
+    if (params.status) query.set('status', params.status);
 
     const res = await fetch(`${API_BASE}/api/v1/assets?${query.toString()}`, {
       headers: getHeaders({ Accept: 'application/json' }),
@@ -436,6 +441,28 @@ export async function createPersonalGroup(
 
 export async function publishPersonalAsset(id: string): Promise<Asset> {
   const res = await fetch(`${API_BASE}/api/v1/assets/${id}/publish`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+export async function updatePersonalGroup(
+  id: string,
+  data: { name?: string; description?: string; retentionHours?: number },
+): Promise<PersonalGroup> {
+  const res = await fetch(`${API_BASE}/api/v1/personal/groups/${id}`, {
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+export async function restorePersonalAsset(id: string): Promise<Asset> {
+  const res = await fetch(`${API_BASE}/api/v1/assets/${id}/restore`, {
     method: 'POST',
     headers: getHeaders(),
   });

@@ -4,7 +4,9 @@ import {
   fetchAssets,
   fetchPersonalGroups,
   createPersonalGroup,
+  updatePersonalGroup,
   publishPersonalAsset,
+  restorePersonalAsset,
   uploadAsset,
   deleteAsset,
   logCanvaUsage,
@@ -29,6 +31,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('kirjasto');
   const [libraryViewMode, setLibraryViewMode] = useState<LibraryViewMode>('cards');
   const [omatViewMode, setOmatViewMode] = useState<LibraryViewMode>('cards');
+  const [showDeletedPersonal, setShowDeletedPersonal] = useState(false);
 
   // User & personal groups
   const [currentUser] = useState(CURRENT_USER);
@@ -103,7 +106,7 @@ export function App() {
     try {
       const [sharedData, personalData, groupsData] = await Promise.all([
         fetchAssets({ isPersonal: false }),
-        fetchAssets({ isPersonal: true }),
+        fetchAssets({ isPersonal: true, includeDeleted: showDeletedPersonal }),
         fetchPersonalGroups(),
       ]);
 
@@ -118,7 +121,7 @@ export function App() {
     } catch (err) {
       console.warn('Using local sample data:', err);
     }
-  }, []);
+  }, [showDeletedPersonal]);
 
   useEffect(() => {
     loadData();
@@ -255,8 +258,30 @@ export function App() {
     });
   };
 
+  const handleRestoreAsset = async (asset: Asset) => {
+    try {
+      const restored = await restorePersonalAsset(asset.id);
+      setAssets((prev) => prev.map((a) => (a.id === asset.id ? restored : a)));
+    } catch {
+      setAssets((prev) => prev.map((a) => (a.id === asset.id ? { ...a, status: 'published' } : a)));
+    }
+    showToast(`Kuva "${asset.title}" palautettu!`);
+  };
+
+  const handleUpdateGroupRetention = async (groupId: string, retentionHours: number) => {
+    try {
+      const updated = await updatePersonalGroup(groupId, { retentionHours });
+      setPersonalGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
+    } catch {
+      setPersonalGroups((prev) =>
+        prev.map((g) => (g.id === groupId ? { ...g, retentionHours } : g)),
+      );
+    }
+    showToast(`Kansion säilytysaika päivitetty: ${retentionHours} h`);
+  };
+
   const counts = {
-    omat: assets.filter((a) => a.isPersonal).length,
+    omat: assets.filter((a) => a.isPersonal && a.status !== 'pending_deletion').length,
     kirjasto: assets.filter((a) => !a.isPersonal).length,
   };
 
@@ -281,6 +306,10 @@ export function App() {
             assets={assets}
             viewMode={omatViewMode}
             onToggleViewMode={setOmatViewMode}
+            showDeleted={showDeletedPersonal}
+            onToggleShowDeleted={setShowDeletedPersonal}
+            onUpdateGroupRetention={handleUpdateGroupRetention}
+            onRestoreAsset={handleRestoreAsset}
             onSelectAsset={setSelectedAsset}
             onPublishToLibrary={handlePublishToLibrary}
             onDeleteAsset={handleDeleteAsset}
