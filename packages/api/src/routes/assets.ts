@@ -27,6 +27,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             kind: { type: 'string' },
             format: { type: 'string' },
             isBrandAsset: { type: 'boolean' },
+            isPersonal: { type: 'boolean' },
+            personalGroupId: { type: 'string' },
             collectionId: { type: 'string' },
             page: { type: 'integer', default: 1 },
             limit: { type: 'integer', default: 24 },
@@ -41,6 +43,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         kind?: string;
         format?: string;
         isBrandAsset?: boolean | string;
+        isPersonal?: boolean | string;
+        personalGroupId?: string;
         collectionId?: string;
         page?: number;
         limit?: number;
@@ -51,10 +55,19 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const skip = (page - 1) * limit;
 
       return await withTenant(auth.orgId, async (tx) => {
+        const wantPersonal = q.isPersonal === true || q.isPersonal === 'true';
         const where: Record<string, unknown> = {
           orgId: auth.orgId,
           status: 'published',
+          isPersonal: wantPersonal,
         };
+
+        if (wantPersonal) {
+          where.uploaderId = auth.userId;
+          if (q.personalGroupId) {
+            where.personalGroupId = q.personalGroupId;
+          }
+        }
 
         if (q.search) {
           where.OR = [
@@ -133,16 +146,47 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
       const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
       const isBrandAsset = fields.isBrandAsset?.value === 'true';
+      const isPersonal = fields.isPersonal?.value === 'true';
+      const requestedGroupId = fields.personalGroupId?.value?.trim() || null;
+      const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);
+      const retentionHoursRaw = fields.retentionHours?.value
+        ? Number(fields.retentionHours.value)
+        : null;
+      const retentionHours =
+        retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
+          ? Math.floor(retentionHoursRaw)
+          : isPersonal
+            ? 72
+            : null;
       const tags = fields.tags?.value
         ? fields.tags.value.split(',').map((t) => t.trim().toLowerCase())
         : [];
 
-      return await withTenant(auth.orgId, async (tx) => {
+      const createdAsset = await withTenant(auth.orgId, async (tx) => {
+        let validGroupId: string | null = null;
+        if (isPersonal && requestedGroupId) {
+          const group = await tx.personalGroup.findFirst({
+            where: { id: requestedGroupId, userId: auth.userId },
+          });
+          if (group) {
+            validGroupId = group.id;
+          }
+        }
+
+        let sequenceNumber: string | null = null;
+        if (isPersonal) {
+          const personalCount = await tx.asset.count({
+            where: { orgId: auth.orgId, uploaderId: auth.userId, isPersonal: true },
+          });
+          sequenceNumber = String(personalCount + 1).padStart(3, '0');
+        }
+
         // 1. Create asset record
         const asset = await tx.asset.create({
           data: {
             orgId: auth.orgId,
             uploaderId: auth.userId,
+            personalGroupId: validGroupId,
             title,
             format,
             kind,
@@ -150,7 +194,11 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             fileName,
             fileSizeBytes: BigInt(buffer.length),
             s3OriginalKey: '', // will be set below
-            isBrandAsset,
+            isBrandAsset: isPersonal ? false : isBrandAsset,
+            isPersonal,
+            photographer,
+            sequenceNumber,
+            retentionHours,
             tags,
             status: 'published',
           },
@@ -162,46 +210,48 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         await putObject(originalKey, buffer, mimeType);
 
         // 3. Update key in DB
-        await tx.asset.update({
+        return await tx.asset.update({
           where: { id: asset.id },
           data: { s3OriginalKey: originalKey },
         });
+      });
 
-        // 4. Generate variants (thumb_320, preview_1080p, aspect crops, dominant colors)
-        const variantResult = await processAssetVariants(auth.orgId, asset.id);
+      // 4. Generate variants after outer transaction commits so worker/withTenant sees the asset
+      const variantResult = await processAssetVariants(auth.orgId, createdAsset.id);
 
-        const updated = await tx.asset.findUnique({
-          where: { id: asset.id },
+      const updated = await withTenant(auth.orgId, async (tx) => {
+        return await tx.asset.findUnique({
+          where: { id: createdAsset.id },
           include: { variants: true },
         });
-
-        if (updated) {
-          dispatchNotification(auth.orgId, 'asset.created', {
-            asset: {
-              id: updated.id,
-              title: updated.title,
-              format: updated.format,
-              kind: updated.kind,
-              fileName: updated.fileName,
-              fileSizeBytes: updated.fileSizeBytes.toString(),
-              tags: updated.tags,
-            },
-            context: {
-              userId: auth.userId,
-            },
-          }).catch(() => {});
-        }
-
-        return {
-          ...updated,
-          fileSizeBytes: updated?.fileSizeBytes.toString(),
-          variants: (updated?.variants || []).map((v) => ({
-            ...v,
-            fileSizeBytes: v.fileSizeBytes.toString(),
-          })),
-          variantResult,
-        };
       });
+
+      if (updated) {
+        dispatchNotification(auth.orgId, 'asset.created', {
+          asset: {
+            id: updated.id,
+            title: updated.title,
+            format: updated.format,
+            kind: updated.kind,
+            fileName: updated.fileName,
+            fileSizeBytes: updated.fileSizeBytes.toString(),
+            tags: updated.tags,
+          },
+          context: {
+            userId: auth.userId,
+          },
+        }).catch(() => {});
+      }
+
+      return {
+        ...updated,
+        fileSizeBytes: updated?.fileSizeBytes.toString(),
+        variants: (updated?.variants || []).map((v) => ({
+          ...v,
+          fileSizeBytes: v.fileSizeBytes.toString(),
+        })),
+        variantResult,
+      };
     },
   );
 
@@ -230,7 +280,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           include: { variants: true },
         });
 
-        if (!asset) {
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) {
           return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
         }
 
@@ -311,7 +361,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           include: { variants: true },
         });
 
-        if (!asset) {
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) {
           return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
         }
 
@@ -400,7 +450,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           include: { variants: true },
         });
 
-        if (!asset) {
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) {
           return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
         }
 
@@ -444,11 +494,79 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
+  // POST /api/v1/assets/:id/publish — Promote personal capture to shared library
+  app.post(
+    '/:id/publish',
+    {
+      preHandler: [requireAuth('all', 'uploader')],
+      schema: {
+        description: 'Publish a personal capture to the shared parish media library',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        const updated = await tx.asset.update({
+          where: { id },
+          data: {
+            isPersonal: false,
+            personalGroupId: null,
+            photographer: asset.photographer || auth.name,
+            retentionHours: null,
+          },
+          include: { variants: true },
+        });
+
+        dispatchNotification(auth.orgId, 'asset.created', {
+          asset: {
+            id: updated.id,
+            title: updated.title,
+            format: updated.format,
+            kind: updated.kind,
+            fileName: updated.fileName,
+            fileSizeBytes: updated.fileSizeBytes.toString(),
+            tags: updated.tags,
+          },
+          context: {
+            userId: auth.userId,
+            channel: 'omat_publish',
+          },
+        }).catch(() => {});
+
+        return {
+          ...updated,
+          fileSizeBytes: updated.fileSizeBytes.toString(),
+          variants: updated.variants.map((v) => ({
+            ...v,
+            fileSizeBytes: v.fileSizeBytes.toString(),
+          })),
+        };
+      });
+    },
+  );
+
   // DELETE asset
   app.delete(
     '/:id',
     {
-      preHandler: [requireAuth('all', 'editor')],
+      preHandler: [requireAuth('all', 'uploader')],
       schema: {
         description: 'Delete an asset and its rendered variants',
         tags: ['Assets'],
@@ -471,6 +589,14 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         if (!asset) {
           return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        if (asset.isPersonal) {
+          if (asset.uploaderId !== auth.userId && !auth.canAccess('all', 'admin')) {
+            return reply.status(403).send({ error: 'Forbidden', code: 'FORBIDDEN' });
+          }
+        } else if (!auth.canAccess('all', 'editor')) {
+          return reply.status(403).send({ error: 'Forbidden', code: 'FORBIDDEN' });
         }
 
         // Delete variants from S3

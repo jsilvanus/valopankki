@@ -5,6 +5,7 @@ import type {
   Tenant,
   NotificationHook,
   NotificationDelivery,
+  PersonalGroup,
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
 
@@ -66,6 +67,8 @@ export async function fetchAssets(params: {
   kind?: string;
   format?: string;
   isBrandAsset?: boolean;
+  isPersonal?: boolean;
+  personalGroupId?: string;
 }): Promise<{ items: Asset[]; total: number }> {
   try {
     const query = new URLSearchParams();
@@ -73,6 +76,8 @@ export async function fetchAssets(params: {
     if (params.kind) query.set('kind', params.kind);
     if (params.format) query.set('format', params.format);
     if (params.isBrandAsset !== undefined) query.set('isBrandAsset', String(params.isBrandAsset));
+    if (params.isPersonal !== undefined) query.set('isPersonal', String(params.isPersonal));
+    if (params.personalGroupId) query.set('personalGroupId', params.personalGroupId);
 
     const res = await fetch(`${API_BASE}/api/v1/assets?${query.toString()}`, {
       headers: getHeaders({ Accept: 'application/json' }),
@@ -125,10 +130,7 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
   try {
     const res = await fetch(`${API_BASE}/api/v1/assets/upload`, {
       method: 'POST',
-      headers: {
-        Authorization: MOCK_AUTH_HEADER,
-        'X-Parish-Slug': 'riihimaki',
-      },
+      headers: getHeaders(),
       body: formData,
     });
     if (!res.ok) throw new Error(`Upload failed with status ${res.status}`);
@@ -407,4 +409,36 @@ export async function fetchNotificationDeliveries(): Promise<NotificationDeliver
   } catch {
     return [];
   }
+}
+
+export async function fetchPersonalGroups(): Promise<PersonalGroup[]> {
+  const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
+    headers: getHeaders({ Accept: 'application/json' }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  return data.items ?? [];
+}
+
+export async function createPersonalGroup(
+  name: string,
+  description?: string,
+  retentionHours = 72,
+): Promise<PersonalGroup> {
+  const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ name, description, retentionHours }),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+export async function publishPersonalAsset(id: string): Promise<Asset> {
+  const res = await fetch(`${API_BASE}/api/v1/assets/${id}/publish`, {
+    method: 'POST',
+    headers: getHeaders(),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
 }

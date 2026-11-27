@@ -197,6 +197,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         const where: Record<string, unknown> = {
           orgId: auth.orgId,
           status: 'published',
+          isPersonal: false,
         };
 
         if (q.search) {

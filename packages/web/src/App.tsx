@@ -1,6 +1,14 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import type { Asset, ActiveTab, LibraryViewMode, PersonalGroup, Collection } from './types.js';
-import { fetchAssets, uploadAsset, deleteAsset, logCanvaUsage } from './api.js';
+import {
+  fetchAssets,
+  fetchPersonalGroups,
+  createPersonalGroup,
+  publishPersonalAsset,
+  uploadAsset,
+  deleteAsset,
+  logCanvaUsage,
+} from './api.js';
 import { SAMPLE_ASSETS } from './sampleData.js';
 import { CURRENT_USER, INITIAL_PERSONAL_GROUPS } from './samplePersonalData.js';
 import { INITIAL_COLLECTIONS } from './sampleCollections.js';
@@ -93,12 +101,19 @@ export function App() {
   // Load backend data if available
   const loadData = useCallback(async () => {
     try {
-      const assetsData = await fetchAssets({});
-      if (assetsData.items && assetsData.items.length > 0) {
-        setAssets((prev) => {
-          const personal = prev.filter((a) => a.isPersonal);
-          return [...personal, ...assetsData.items];
-        });
+      const [sharedData, personalData, groupsData] = await Promise.all([
+        fetchAssets({ isPersonal: false }),
+        fetchAssets({ isPersonal: true }),
+        fetchPersonalGroups(),
+      ]);
+
+      if (groupsData.length > 0) {
+        setPersonalGroups(groupsData);
+        setActiveGroupId((prev) => prev || groupsData[0]?.id || null);
+      }
+
+      if (sharedData.items.length > 0 || personalData.items.length > 0) {
+        setAssets([...personalData.items, ...sharedData.items]);
       }
     } catch (err) {
       console.warn('Using local sample data:', err);
@@ -175,20 +190,23 @@ export function App() {
   };
 
   // Move from Personal (Omat) to Public Media Library (Kirjasto)
-  const handlePublishToLibrary = (asset: Asset) => {
-    setAssets((prev) =>
-      prev.map((a) => {
-        if (a.id === asset.id) {
-          return {
-            ...a,
-            isPersonal: false,
-            // Keep original photographer and uploader intact!
-            photographer: a.photographer || currentUser.name,
-          };
-        }
-        return a;
-      }),
-    );
+  const handlePublishToLibrary = async (asset: Asset) => {
+    try {
+      const published = await publishPersonalAsset(asset.id);
+      setAssets((prev) => prev.map((a) => (a.id === asset.id ? published : a)));
+    } catch {
+      setAssets((prev) =>
+        prev.map((a) =>
+          a.id === asset.id
+            ? {
+                ...a,
+                isPersonal: false,
+                photographer: a.photographer || currentUser.name,
+              }
+            : a,
+        ),
+      );
+    }
     showToast(
       `Kuva "${asset.title}" siirretty seurakunnan Mediakirjastoon! Kuvaajatiedot säilytetty.`,
     );
@@ -217,6 +235,7 @@ export function App() {
     );
     formData.append('kind', 'photo');
     formData.append('isPersonal', 'true');
+    if (activeGroupId) formData.append('personalGroupId', activeGroupId);
     formData.append('photographer', currentUser.name);
     handleUploadSubmit(formData);
   };
@@ -228,6 +247,7 @@ export function App() {
       formData.append('title', file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '));
       formData.append('kind', 'photo');
       formData.append('isPersonal', 'true');
+      if (activeGroupId) formData.append('personalGroupId', activeGroupId);
       formData.append('photographer', currentUser.name);
       setTimeout(() => {
         handleUploadSubmit(formData);
@@ -264,19 +284,26 @@ export function App() {
             onSelectAsset={setSelectedAsset}
             onPublishToLibrary={handlePublishToLibrary}
             onDeleteAsset={handleDeleteAsset}
-            onCreateGroup={() => {
+            onCreateGroup={async () => {
               const name = prompt('Anna uuden kansion nimi:');
               if (name && name.trim()) {
-                const newGrp: PersonalGroup = {
-                  id: `grp-${Date.now()}`,
-                  name: name.trim(),
-                  retentionHours: 72,
-                  itemCount: 0,
-                  createdAt: new Date().toISOString(),
-                };
-                setPersonalGroups((prev) => [...prev, newGrp]);
-                setActiveGroupId(newGrp.id);
-                showToast(`Kansio "${newGrp.name}" luotu!`);
+                try {
+                  const newGrp = await createPersonalGroup(name.trim());
+                  setPersonalGroups((prev) => [...prev, newGrp]);
+                  setActiveGroupId(newGrp.id);
+                  showToast(`Kansio "${newGrp.name}" luotu!`);
+                } catch {
+                  const fallbackGrp: PersonalGroup = {
+                    id: `grp-${Date.now()}`,
+                    name: name.trim(),
+                    retentionHours: 72,
+                    itemCount: 0,
+                    createdAt: new Date().toISOString(),
+                  };
+                  setPersonalGroups((prev) => [...prev, fallbackGrp]);
+                  setActiveGroupId(fallbackGrp.id);
+                  showToast(`Kansio "${fallbackGrp.name}" luotu!`);
+                }
               }
             }}
             onOpenUpload={() => setIsUploadOpen(true)}

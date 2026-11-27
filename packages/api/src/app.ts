@@ -15,6 +15,7 @@ import { collectionRoutes } from './routes/collections.js';
 import { usageRoutes } from './routes/usage.js';
 import { adminRoutes } from './routes/admin.js';
 import { notificationRoutes } from './routes/notifications.js';
+import { personalRoutes } from './routes/personal.js';
 import { mountMcpHttp } from './mcp/http.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
@@ -23,7 +24,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // 1. CORS for Canva iframes and Web UI
   await app.register(cors, {
     origin: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Parish-Slug'],
     credentials: true,
   });
@@ -85,6 +86,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(collectionRoutes, { prefix: '/api/v1/collections' });
   await app.register(usageRoutes, { prefix: '/api/v1/usage-logs' });
   await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
+  await app.register(personalRoutes, { prefix: '/api/v1/personal' });
 
   // 6. Superuser & Tenant Control API
   await app.register(adminRoutes, { prefix: '/api/v1/admin' });
