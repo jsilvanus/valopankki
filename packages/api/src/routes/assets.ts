@@ -488,7 +488,20 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         status?: string;
         isBrandAsset?: boolean;
         kind?: string;
+        creatorEmail?: string;
       };
+
+      const normalizedTags =
+        body.tags !== undefined
+          ? Array.from(
+              new Set(
+                body.tags
+                  .filter((t): t is string => typeof t === 'string')
+                  .map((t) => t.trim().toLowerCase())
+                  .filter(Boolean),
+              ),
+            )
+          : undefined;
 
       return await withTenant(auth.orgId, async (tx) => {
         const asset = await tx.asset.findUnique({
@@ -505,10 +518,14 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           data: {
             title: body.title ?? asset.title,
             description: body.description !== undefined ? body.description : asset.description,
-            tags: body.tags ?? asset.tags,
+            tags: normalizedTags ?? asset.tags,
             status: body.status ?? asset.status,
             isBrandAsset: body.isBrandAsset !== undefined ? body.isBrandAsset : asset.isBrandAsset,
             kind: body.kind ?? asset.kind,
+            creatorEmail:
+              body.creatorEmail !== undefined
+                ? body.creatorEmail?.trim() || null
+                : asset.creatorEmail,
           },
           include: { variants: true },
         });

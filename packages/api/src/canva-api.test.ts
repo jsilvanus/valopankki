@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from './app.js';
 import { prisma, withTenant } from './db.js';
@@ -327,5 +327,255 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
         },
       });
     });
+  });
+
+  it('GET /api/canva/v1/collections auto-creates an isolated private default collection per user', async () => {
+    const user1Header = {
+      authorization:
+        'Bearer mock:sub-canva-col-u1:u1@riihimaenseurakunta.fi:User One:parish/riihimaki/valopankki-all-uploader',
+    };
+    const user2Header = {
+      authorization:
+        'Bearer mock:sub-canva-col-u2:u2@riihimaenseurakunta.fi:User Two:parish/riihimaki/valopankki-all-uploader',
+    };
+
+    const res1 = await app.inject({
+      method: 'GET',
+      url: '/api/canva/v1/collections',
+      headers: user1Header,
+    });
+    expect(res1.statusCode).toBe(200);
+    const body1 = res1.json();
+    const defaults1 = body1.collections.filter((c: { isDefault?: boolean }) => c.isDefault === true);
+    expect(defaults1).toHaveLength(1);
+    expect(defaults1[0]).toMatchObject({
+      isPrivate: true,
+      isDefault: true,
+      type: 'personal',
+    });
+
+    // Idempotent on subsequent requests
+    const res1Again = await app.inject({
+      method: 'GET',
+      url: '/api/canva/v1/collections',
+      headers: user1Header,
+    });
+    expect(res1Again.statusCode).toBe(200);
+    const defaults1Again = res1Again
+      .json()
+      .collections.filter((c: { isDefault?: boolean }) => c.isDefault === true);
+    expect(defaults1Again).toHaveLength(1);
+    expect(defaults1Again[0].id).toBe(defaults1[0].id);
+
+    // Second user gets their own private default collection and does not see user1's
+    const res2 = await app.inject({
+      method: 'GET',
+      url: '/api/canva/v1/collections',
+      headers: user2Header,
+    });
+    expect(res2.statusCode).toBe(200);
+    const body2 = res2.json();
+    const defaults2 = body2.collections.filter((c: { isDefault?: boolean }) => c.isDefault === true);
+    expect(defaults2).toHaveLength(1);
+    expect(defaults2[0].id).not.toBe(defaults1[0].id);
+    expect(body2.collections.some((c: { id: string }) => c.id === defaults1[0].id)).toBe(false);
+
+    // Clean up auto-created default collections
+    await withTenant(orgId, async (tx) => {
+      await tx.collection.deleteMany({
+        where: { id: { in: [defaults1[0].id, defaults2[0].id] } },
+      });
+    });
+  });
+
+  it('POST /api/canva/v1/assets defaults to private collection and sets server-side export createdAt', async () => {
+    const exporterHeader = {
+      authorization:
+        'Bearer mock:sub-canva-exporter:exporter@riihimaenseurakunta.fi:Canva Exporter:parish/riihimaki/valopankki-all-uploader',
+    };
+
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      return new Response(tinyPng, {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+    });
+
+    const createdAssetIds: string[] = [];
+    let defaultColId: string | undefined;
+    let sharedColId: string | undefined;
+
+    try {
+      const sharedCol = await withTenant(orgId, async (tx) => {
+        return await tx.collection.create({
+          data: {
+            orgId,
+            name: 'Shared Canva Test Collection',
+            type: 'curated',
+            isPrivate: false,
+          },
+        });
+      });
+      sharedColId = sharedCol.id;
+
+      // 1. Omitted collectionId -> auto-created private default collection, server-side createdAt, OIDC creatorEmail, normalized tags
+      const beforeExport = Date.now();
+      const exportDefaultRes = await app.inject({
+        method: 'POST',
+        url: '/api/canva/v1/assets',
+        headers: exporterHeader,
+        payload: {
+          title: 'Canva Private Default Export',
+          description: 'Julisteen kuvaus',
+          fileUrl: 'https://export.canva.test/design-1.png',
+          canvaDesignId: 'CANVA-DEF-1',
+          tags: ['  Joulu ', 'juliste', 'JOULU', ''],
+          createdAt: '2000-01-01T00:00:00.000Z',
+        },
+      });
+      const afterExport = Date.now();
+
+      expect(exportDefaultRes.statusCode).toBe(201);
+      const exportedDefault = exportDefaultRes.json();
+      createdAssetIds.push(exportedDefault.id);
+      defaultColId = exportedDefault.collectionId;
+
+      expect(exportedDefault.collectionId).toBeTruthy();
+      expect(exportedDefault.isPrivate).toBe(true);
+      expect(exportedDefault.itemNumber).toBe(1);
+      expect(exportedDefault.description).toBe('Julisteen kuvaus');
+      expect(exportedDefault.creatorEmail).toBe('exporter@riihimaenseurakunta.fi');
+      expect(exportedDefault.tags).toEqual(['joulu', 'juliste']);
+      expect(exportedDefault.sizeBytes).toBe(tinyPng.length);
+      expect(exportedDefault.status).toBe('published');
+      expect(exportedDefault.consentWithdrawn).toBe(false);
+      expect(exportedDefault.usageStatus).toBe('cleared');
+
+      const createdAtMs = new Date(exportedDefault.createdAt).getTime();
+      expect(createdAtMs).toBeGreaterThanOrEqual(beforeExport - 1000);
+      expect(createdAtMs).toBeLessThanOrEqual(afterExport + 1000);
+
+      // Verify GET /collections returns that same collection as isDefault: true
+      const colsRes = await app.inject({
+        method: 'GET',
+        url: '/api/canva/v1/collections',
+        headers: exporterHeader,
+      });
+      expect(colsRes.statusCode).toBe(200);
+      const defaultCol = colsRes
+        .json()
+        .collections.find((c: { id: string }) => c.id === defaultColId);
+      expect(defaultCol).toMatchObject({
+        id: defaultColId,
+        isPrivate: true,
+        isDefault: true,
+        type: 'personal',
+        assetCount: 1,
+      });
+
+      // 2. Explicit collectionId pointing to private default collection with isPrivate: false -> still private, itemNumber #2, explicit creatorEmail
+      const exportExplicitPrivateRes = await app.inject({
+        method: 'POST',
+        url: '/api/canva/v1/assets',
+        headers: exporterHeader,
+        payload: {
+          title: 'Canva Explicit Private Export',
+          fileUrl: 'https://export.canva.test/design-2.png',
+          collectionId: defaultColId,
+          isPrivate: false,
+          creatorEmail: 'custom.creator@riihimaenseurakunta.fi',
+          tags: ['Messu', 'messu '],
+        },
+      });
+      expect(exportExplicitPrivateRes.statusCode).toBe(201);
+      const exportedExplicitPrivate = exportExplicitPrivateRes.json();
+      createdAssetIds.push(exportedExplicitPrivate.id);
+      expect(exportedExplicitPrivate.collectionId).toBe(defaultColId);
+      expect(exportedExplicitPrivate.isPrivate).toBe(true);
+      expect(exportedExplicitPrivate.itemNumber).toBe(2);
+      expect(exportedExplicitPrivate.creatorEmail).toBe('custom.creator@riihimaenseurakunta.fi');
+      expect(exportedExplicitPrivate.tags).toEqual(['messu']);
+
+      // Verify GET /api/canva/v1/assets?collectionId=... returns 1-based itemNumbers (#1, #2) and detail fields
+      const listDefaultColRes = await app.inject({
+        method: 'GET',
+        url: `/api/canva/v1/assets?collectionId=${defaultColId}`,
+        headers: exporterHeader,
+      });
+      expect(listDefaultColRes.statusCode).toBe(200);
+      const listDefaultItems = listDefaultColRes.json().items;
+      const firstListed = listDefaultItems.find((i: { id: string }) => i.id === exportedDefault.id);
+      const secondListed = listDefaultItems.find(
+        (i: { id: string }) => i.id === exportedExplicitPrivate.id,
+      );
+      expect(firstListed.itemNumber).toBe(1);
+      expect(firstListed.creatorEmail).toBe('exporter@riihimaenseurakunta.fi');
+      expect(firstListed.tags).toEqual(['joulu', 'juliste']);
+      expect(secondListed.itemNumber).toBe(2);
+      expect(secondListed.creatorEmail).toBe('custom.creator@riihimaenseurakunta.fi');
+
+      // Verify GET /api/canva/v1/assets/:id returns full detail including itemNumber, creatorEmail, sizeBytes, usageStatus
+      const detailRes = await app.inject({
+        method: 'GET',
+        url: `/api/canva/v1/assets/${exportedDefault.id}`,
+        headers: exporterHeader,
+      });
+      expect(detailRes.statusCode).toBe(200);
+      expect(detailRes.json()).toMatchObject({
+        id: exportedDefault.id,
+        title: 'Canva Private Default Export',
+        description: 'Julisteen kuvaus',
+        creatorEmail: 'exporter@riihimaenseurakunta.fi',
+        tags: ['joulu', 'juliste'],
+        format: 'png',
+        sizeBytes: tinyPng.length,
+        itemNumber: 1,
+        status: 'published',
+        consentWithdrawn: false,
+        usageStatus: 'cleared',
+      });
+
+      // Verify GET /api/canva/v1/assets/tags returns normalized tags
+      const tagsRes = await app.inject({
+        method: 'GET',
+        url: '/api/canva/v1/assets/tags',
+        headers: exporterHeader,
+      });
+      expect(tagsRes.statusCode).toBe(200);
+      expect(tagsRes.json().tags).toEqual(expect.arrayContaining(['joulu', 'juliste', 'messu']));
+
+      // 3. Explicit shared collection -> isPrivate: false, itemNumber #1
+      const exportSharedRes = await app.inject({
+        method: 'POST',
+        url: '/api/canva/v1/assets',
+        headers: exporterHeader,
+        payload: {
+          title: 'Canva Shared Export',
+          fileUrl: 'https://export.canva.test/design-3.png',
+          collectionId: sharedColId,
+        },
+      });
+      expect(exportSharedRes.statusCode).toBe(201);
+      const exportedShared = exportSharedRes.json();
+      createdAssetIds.push(exportedShared.id);
+      expect(exportedShared.collectionId).toBe(sharedColId);
+      expect(exportedShared.isPrivate).toBe(false);
+      expect(exportedShared.itemNumber).toBe(1);
+    } finally {
+      fetchSpy.mockRestore();
+      await withTenant(orgId, async (tx) => {
+        if (createdAssetIds.length > 0) {
+          await tx.asset.deleteMany({ where: { id: { in: createdAssetIds } } });
+        }
+        const colIds = [defaultColId, sharedColId].filter((id): id is string => Boolean(id));
+        if (colIds.length > 0) {
+          await tx.collection.deleteMany({ where: { id: { in: colIds } } });
+        }
+      });
+    }
   });
 });

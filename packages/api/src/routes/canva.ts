@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
@@ -6,6 +7,36 @@ import { getPresignedDownloadUrl, getObjectBuffer, putObject, buildOriginalKey }
 import { dispatchNotification } from '../notifications/dispatcher.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_PRIVATE_COLLECTION_NAME = 'Oma kokoelma';
+
+async function ensurePrivateDefaultCollection(tx: PrismaClient, orgId: string, userId: string) {
+  const existing = await tx.collection.findFirst({
+    where: {
+      orgId,
+      ownerId: userId,
+      isPrivate: true,
+      type: 'personal',
+    },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, name: true, type: true, isPrivate: true },
+  });
+
+  if (existing) {
+    return existing;
+  }
+
+  return await tx.collection.create({
+    data: {
+      orgId,
+      ownerId: userId,
+      name: DEFAULT_PRIVATE_COLLECTION_NAME,
+      type: 'personal',
+      isPrivate: true,
+      description: 'Käyttäjän oletusarvoinen yksityinen kokoelma',
+    },
+    select: { id: true, name: true, type: true, isPrivate: true },
+  });
+}
 
 const USAGE_CHANNEL_MAP: Record<string, string[]> = {
   print_pdf: ['print', 'newspaper', 'brochure', 'flyer'],
@@ -49,20 +80,109 @@ function isChannelAllowed(usageChannels: string[], intendedUsage: string): boole
   return mapped.some((ch) => normalized.includes(ch));
 }
 
+function normalizeTags(raw?: string[]): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const tag of raw) {
+    if (typeof tag !== 'string') continue;
+    const normalized = tag.trim().toLowerCase();
+    if (!normalized || seen.has(normalized)) continue;
+    seen.add(normalized);
+    result.push(normalized);
+  }
+  return result;
+}
+
+async function resolveCollectionItemNumbers(
+  tx: PrismaClient,
+  assets: Array<{
+    id: string;
+    personalGroupId?: string | null;
+    collections?: Array<{ collection: { id: string } }>;
+  }>,
+): Promise<Map<string, number>> {
+  const result = new Map<string, number>();
+  if (assets.length === 0) return result;
+
+  const colIds = Array.from(
+    new Set(
+      assets
+        .filter((a) => !a.personalGroupId && a.collections?.[0]?.collection?.id)
+        .map((a) => a.collections![0]!.collection.id),
+    ),
+  );
+  const pgIds = Array.from(
+    new Set(assets.map((a) => a.personalGroupId).filter((id): id is string => Boolean(id))),
+  );
+
+  const [colEntries, pgEntries] = await Promise.all([
+    colIds.length > 0
+      ? tx.collectionAsset.findMany({
+          where: { collectionId: { in: colIds } },
+          orderBy: [{ addedAt: 'asc' }, { assetId: 'asc' }],
+          select: { collectionId: true, assetId: true },
+        })
+      : Promise.resolve([]),
+    pgIds.length > 0
+      ? tx.asset.findMany({
+          where: { personalGroupId: { in: pgIds }, status: 'published' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { id: true, personalGroupId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const colPositions = new Map<string, number>();
+  const colCounters = new Map<string, number>();
+  for (const entry of colEntries) {
+    const next = (colCounters.get(entry.collectionId) ?? 0) + 1;
+    colCounters.set(entry.collectionId, next);
+    colPositions.set(`${entry.collectionId}:${entry.assetId}`, next);
+  }
+
+  const pgPositions = new Map<string, number>();
+  const pgCounters = new Map<string, number>();
+  for (const entry of pgEntries) {
+    if (!entry.personalGroupId) continue;
+    const next = (pgCounters.get(entry.personalGroupId) ?? 0) + 1;
+    pgCounters.set(entry.personalGroupId, next);
+    pgPositions.set(`${entry.personalGroupId}:${entry.id}`, next);
+  }
+
+  for (const a of assets) {
+    if (a.personalGroupId) {
+      const pos = pgPositions.get(`${a.personalGroupId}:${a.id}`);
+      if (pos !== undefined) result.set(a.id, pos);
+    } else if (a.collections?.[0]?.collection?.id) {
+      const pos = colPositions.get(`${a.collections[0].collection.id}:${a.id}`);
+      if (pos !== undefined) result.set(a.id, pos);
+    }
+  }
+
+  return result;
+}
+
 function formatCanvaAssetSummary(
   a: {
     id: string;
     title: string;
+    description?: string | null;
     kind: string;
     format: string;
     mimeType: string;
+    fileSizeBytes: bigint;
+    status: string;
+    deletedAt?: Date | null;
     isBrandAsset: boolean;
     isPersonal: boolean;
     personalGroupId?: string | null;
     personalGroup?: { id: string; name: string } | null;
     collections?: Array<{ collection: { id: string; name: string; isPrivate?: boolean } }>;
+    uploader?: { email: string; name: string } | null;
     canvaDesignId?: string | null;
     designerName?: string | null;
+    creatorEmail?: string | null;
     usesPhotos?: boolean;
     photographer?: string | null;
     usageChannels?: string[];
@@ -75,24 +195,37 @@ function formatCanvaAssetSummary(
     createdAt: Date;
   },
   baseUrl: string,
+  itemNumber: number | null = null,
 ) {
   const firstCol = a.collections?.[0]?.collection;
   const collectionId = a.personalGroupId ?? firstCol?.id ?? null;
   const collectionName = a.personalGroup?.name ?? firstCol?.name ?? null;
   const isPrivate = a.isPersonal || Boolean(firstCol?.isPrivate);
+  const consentWithdrawn = isAssetUnavailable({
+    status: a.status,
+    deletedAt: a.deletedAt ?? null,
+  });
 
   return {
     id: a.id,
     title: a.title,
+    description: a.description ?? null,
     kind: a.kind,
     format: a.format,
     mimeType: a.mimeType,
+    sizeBytes: Number(a.fileSizeBytes),
+    status: a.status,
+    consentWithdrawn,
+    usageStatus: consentWithdrawn ? 'withdrawn' : 'cleared',
     isBrandAsset: a.isBrandAsset,
     collectionId,
     collectionName,
+    itemNumber,
     isPrivate,
     canvaDesignId: a.canvaDesignId ?? null,
     designerName: a.designerName ?? null,
+    creatorEmail: a.creatorEmail ?? a.uploader?.email ?? null,
+    creatorName: a.designerName ?? a.uploader?.name ?? null,
     usesPhotos: Boolean(a.usesPhotos),
     photographer: a.photographer ?? null,
     usageChannels: a.usageChannels ?? [],
@@ -233,6 +366,12 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const query = request.query as { type?: string };
 
       return await withTenant(auth.orgId, async (tx) => {
+        const defaultPrivateCollection = await ensurePrivateDefaultCollection(
+          tx,
+          auth.orgId,
+          auth.userId,
+        );
+
         const where: Record<string, unknown> = {
           orgId: auth.orgId,
           OR: [{ isPrivate: false }, { isPrivate: true, ownerId: auth.userId }],
@@ -262,21 +401,30 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         const baseUrl = `${request.protocol}://${request.hostname}`;
 
-        return {
-          collections: [
-            ...collections.map((c) => ({
+        const mappedCollections = collections
+          .map((c) => {
+            const isDefault = c.id === defaultPrivateCollection.id;
+            return {
               id: c.id,
               name: c.name,
               type: c.type,
               isPrivate: c.isPrivate || c.type === 'personal',
+              isDefault,
               assetCount: c._count.assets,
               coverThumbnailUrl: `${baseUrl}/api/canva/v1/collections/${c.id}/cover`,
-            })),
+            };
+          })
+          .sort((a, b) => Number(b.isDefault) - Number(a.isDefault));
+
+        return {
+          collections: [
+            ...mappedCollections,
             ...personalGroups.map((pg) => ({
               id: pg.id,
               name: pg.name,
               type: 'personal',
               isPrivate: true,
+              isDefault: false,
               assetCount: pg._count.assets,
               coverThumbnailUrl: `${baseUrl}/api/canva/v1/collections/${pg.id}/cover`,
             })),
@@ -369,8 +517,10 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             take: limit,
             orderBy: { createdAt: 'desc' },
             include: {
+              uploader: { select: { email: true, name: true } },
               personalGroup: { select: { id: true, name: true } },
               collections: {
+                ...(q.collectionId ? { where: { collectionId: q.collectionId } } : {}),
                 include: {
                   collection: { select: { id: true, name: true, isPrivate: true } },
                 },
@@ -381,10 +531,13 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           tx.asset.count({ where }),
         ]);
 
+        const itemNumbers = await resolveCollectionItemNumbers(tx, items);
         const baseUrl = `${request.protocol}://${request.hostname}`;
 
         return {
-          items: items.map((a) => formatCanvaAssetSummary(a, baseUrl)),
+          items: items.map((a) =>
+            formatCanvaAssetSummary(a, baseUrl, itemNumbers.get(a.id) ?? null),
+          ),
           pagination: {
             page,
             limit,
@@ -392,6 +545,90 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             totalPages: Math.ceil(totalItems / limit) || 1,
           },
         };
+      });
+    },
+  );
+
+  // 3a. GET /api/canva/v1/assets/tags
+  app.get(
+    '/assets/tags',
+    {
+      schema: {
+        description: 'List distinct normalized tags across accessible Canva assets',
+        tags: ['Canva API'],
+      },
+    },
+    async (request) => {
+      const auth = request.auth!;
+      return await withTenant(auth.orgId, async (tx) => {
+        const rows = await tx.asset.findMany({
+          where: {
+            orgId: auth.orgId,
+            status: 'published',
+            OR: [{ isPersonal: false }, { isPersonal: true, uploaderId: auth.userId }],
+          },
+          select: { tags: true },
+        });
+
+        const counts = new Map<string, number>();
+        for (const row of rows) {
+          for (const tag of normalizeTags(row.tags)) {
+            counts.set(tag, (counts.get(tag) ?? 0) + 1);
+          }
+        }
+
+        const tags = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b));
+        return {
+          tags,
+          items: tags.map((tag) => ({ tag, count: counts.get(tag) ?? 0 })),
+        };
+      });
+    },
+  );
+
+  // 3b. GET /api/canva/v1/assets/:id
+  app.get(
+    '/assets/:id',
+    {
+      schema: {
+        description: 'Get full Canva asset details including creator, tags, dimensions, size, and collection item number',
+        tags: ['Canva API'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+      if (!UUID_RE.test(id)) {
+        return reply.status(400).send({ error: 'Invalid asset id', code: 'INVALID_INPUT' });
+      }
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: {
+            uploader: { select: { email: true, name: true } },
+            personalGroup: { select: { id: true, name: true } },
+            collections: {
+              include: {
+                collection: { select: { id: true, name: true, isPrivate: true } },
+              },
+              take: 1,
+            },
+          },
+        });
+
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) {
+          return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+        }
+
+        const itemNumbers = await resolveCollectionItemNumbers(tx, [asset]);
+        const baseUrl = `${request.protocol}://${request.hostname}`;
+        return formatCanvaAssetSummary(asset, baseUrl, itemNumbers.get(asset.id) ?? null);
       });
     },
   );
@@ -409,6 +646,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           required: ['title', 'fileUrl'],
           properties: {
             title: { type: 'string', minLength: 1 },
+            description: { type: 'string' },
             fileUrl: { type: 'string', minLength: 1 },
             mediaType: { type: 'string', enum: ['image', 'video'], default: 'image' },
             canvaDesignId: { type: 'string' },
@@ -416,6 +654,9 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             isPrivate: { type: 'boolean', default: false },
             usageChannels: { type: 'array', items: { type: 'string' } },
             designerName: { type: 'string' },
+            creatorEmail: { type: 'string' },
+            creator: { type: 'string' },
+            tags: { type: 'array', items: { type: 'string' } },
             usesPhotos: { type: 'boolean', default: false },
             photographerName: { type: 'string' },
             usedAssetIds: { type: 'array', items: { type: 'string' } },
@@ -427,6 +668,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const auth = request.auth!;
       const body = request.body as {
         title: string;
+        description?: string;
         fileUrl: string;
         mediaType?: 'image' | 'video';
         canvaDesignId?: string;
@@ -434,6 +676,9 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         isPrivate?: boolean;
         usageChannels?: string[];
         designerName?: string;
+        creatorEmail?: string;
+        creator?: string;
+        tags?: string[];
         usesPhotos?: boolean;
         photographerName?: string;
         usedAssetIds?: string[];
@@ -487,6 +732,14 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         }
       }
 
+      const requestedCollectionId = body.collectionId?.trim();
+      if (requestedCollectionId && !UUID_RE.test(requestedCollectionId)) {
+        return reply.status(400).send({
+          error: 'Invalid collectionId',
+          code: 'INVALID_COLLECTION_ID',
+        });
+      }
+
       const assetId = randomUUID();
       const fileName = `${assetId}.${resolved.format}`;
       const s3OriginalKey = buildOriginalKey(auth.orgId, assetId, fileName);
@@ -495,24 +748,49 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       const usedAssetIds = Array.isArray(body.usedAssetIds) ? body.usedAssetIds.filter(Boolean) : [];
       const usageChannels = Array.isArray(body.usageChannels) ? body.usageChannels.filter(Boolean) : [];
+      const tags = normalizeTags(body.tags);
+      const description = body.description?.trim() || null;
+      const creatorEmail = body.creatorEmail?.trim() || body.creator?.trim() || auth.email || null;
       const usesPhotos = Boolean(body.usesPhotos);
       const kind = body.mediaType === 'video' ? 'video' : 'graphic';
+      const exportTimestamp = new Date();
 
       return await withTenant(auth.orgId, async (tx) => {
         let matchedCollection: { id: string; name: string; isPrivate: boolean } | null = null;
         let matchedPersonalGroup: { id: string; name: string } | null = null;
 
-        if (body.collectionId) {
+        if (requestedCollectionId) {
           matchedCollection = await tx.collection.findFirst({
-            where: { id: body.collectionId, orgId: auth.orgId },
+            where: {
+              id: requestedCollectionId,
+              orgId: auth.orgId,
+              OR: [{ isPrivate: false }, { isPrivate: true, ownerId: auth.userId }],
+            },
             select: { id: true, name: true, isPrivate: true },
           });
           if (!matchedCollection) {
             matchedPersonalGroup = await tx.personalGroup.findFirst({
-              where: { id: body.collectionId, userId: auth.userId },
+              where: { id: requestedCollectionId, userId: auth.userId },
               select: { id: true, name: true },
             });
           }
+          if (!matchedCollection && !matchedPersonalGroup) {
+            return reply.status(404).send({
+              error: 'Collection not found or access denied',
+              code: 'COLLECTION_NOT_FOUND',
+            });
+          }
+        } else {
+          const defaultPrivateCollection = await ensurePrivateDefaultCollection(
+            tx,
+            auth.orgId,
+            auth.userId,
+          );
+          matchedCollection = {
+            id: defaultPrivateCollection.id,
+            name: defaultPrivateCollection.name,
+            isPrivate: defaultPrivateCollection.isPrivate,
+          };
         }
 
         const isPersonal = Boolean(body.isPrivate) || Boolean(matchedPersonalGroup) || Boolean(matchedCollection?.isPrivate);
@@ -524,6 +802,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             uploaderId: auth.userId,
             personalGroupId: matchedPersonalGroup?.id ?? null,
             title,
+            description,
             kind,
             format: resolved.format,
             mimeType: resolved.mimeType,
@@ -534,12 +813,16 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             isPersonal,
             canvaDesignId: body.canvaDesignId ?? null,
             designerName: body.designerName ?? null,
+            creatorEmail,
             usesPhotos,
             photographer: usesPhotos ? (body.photographerName ?? null) : null,
             usageChannels,
+            tags,
             sourceAssetIds: usedAssetIds,
+            createdAt: exportTimestamp,
           },
           include: {
+            uploader: { select: { email: true, name: true } },
             personalGroup: { select: { id: true, name: true } },
             collections: {
               include: {
@@ -581,8 +864,11 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           }
         }
 
+        const itemNumbers = await resolveCollectionItemNumbers(tx, [asset]);
         const baseUrl = `${request.protocol}://${request.hostname}`;
-        return reply.status(201).send(formatCanvaAssetSummary(asset, baseUrl));
+        return reply
+          .status(201)
+          .send(formatCanvaAssetSummary(asset, baseUrl, itemNumbers.get(asset.id) ?? null));
       });
     },
   );
@@ -944,6 +1230,85 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           intendedUsage,
           checkedAt: new Date().toISOString(),
           results,
+        };
+      });
+    },
+  );
+
+  // 8. POST /api/canva/v1/audit/export (Record Downstream Export Audit)
+  app.post(
+    '/audit/export',
+    {
+      preHandler: [requireAuth('all', 'user')],
+      schema: {
+        description: 'Records downstream export audit for Valopankki assets used in a Canva design',
+        tags: ['Canva API'],
+        body: {
+          type: 'object',
+          properties: {
+            canvaDesignId: { type: 'string' },
+            canvaDesignTitle: { type: 'string' },
+            channel: { type: 'string', default: 'canva' },
+            exportTarget: { type: 'string' },
+            assetIds: { type: 'array', items: { type: 'string' } },
+            exportedAt: { type: 'string' },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const auth = request.auth!;
+      const body = (request.body || {}) as {
+        canvaDesignId?: string;
+        canvaDesignTitle?: string;
+        channel?: string;
+        exportTarget?: string;
+        assetIds?: string[];
+        exportedAt?: string;
+      };
+
+      const requestedIds = Array.isArray(body.assetIds)
+        ? [...new Set(body.assetIds.filter((id) => typeof id === 'string' && id.trim().length > 0))]
+        : [];
+      const channel = body.exportTarget || body.channel || 'canva';
+
+      return await withTenant(auth.orgId, async (tx) => {
+        if (requestedIds.length === 0) {
+          return {
+            ok: true,
+            recorded: 0,
+            channel,
+            canvaDesignId: body.canvaDesignId || null,
+            exportedAt: body.exportedAt || new Date().toISOString(),
+          };
+        }
+
+        const validAssets = await tx.asset.findMany({
+          where: { id: { in: requestedIds }, orgId: auth.orgId, status: { not: 'withdrawn' } },
+          select: { id: true },
+        });
+
+        if (validAssets.length > 0) {
+          await tx.assetUsageLog.createMany({
+            data: validAssets.map((asset) => ({
+              orgId: auth.orgId,
+              assetId: asset.id,
+              userId: auth.userId,
+              channel,
+              canvaDesignId: body.canvaDesignId || null,
+              canvaDesignTitle: body.canvaDesignTitle || null,
+              clientIp: request.ip,
+              userAgent: request.headers['user-agent'] || null,
+            })),
+          });
+        }
+
+        return {
+          ok: true,
+          recorded: validAssets.length,
+          channel,
+          canvaDesignId: body.canvaDesignId || null,
+          exportedAt: body.exportedAt || new Date().toISOString(),
         };
       });
     },

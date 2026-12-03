@@ -117,6 +117,7 @@ model Asset {
   photographer   String?
   canvaDesignId  String?  @map("canva_design_id")
   designerName   String?  @map("designer_name")
+  creatorEmail   String?  @map("creator_email")
   usesPhotos     Boolean  @default(false) @map("uses_photos")
   usageChannels  String[] @default([]) @map("usage_channels")
   sourceAssetIds String[] @default([]) @map("source_asset_ids")
