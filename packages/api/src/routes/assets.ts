@@ -394,17 +394,43 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         }
 
         // Record download_started in AssetUsageLog
+        const channel = q.channel || 'mcp_download';
+        const canvaDesignTitle = q.purpose || `Download started (${variantType})`;
+
         const log = await tx.assetUsageLog.create({
           data: {
             orgId: auth.orgId,
             assetId: asset.id,
             userId: auth.userId,
-            channel: q.channel || 'mcp_download',
-            canvaDesignTitle: q.purpose || `Download started (${variantType})`,
+            channel,
+            canvaDesignId: asset.canvaDesignId || null,
+            canvaDesignTitle,
             clientIp: request.ip,
             userAgent: request.headers['user-agent'] || null,
           },
         });
+
+        // Propagate usage to embedded source assets
+        if (asset.sourceAssetIds && asset.sourceAssetIds.length > 0) {
+          const validSources = await tx.asset.findMany({
+            where: { id: { in: asset.sourceAssetIds }, orgId: auth.orgId },
+            select: { id: true },
+          });
+          if (validSources.length > 0) {
+            await tx.assetUsageLog.createMany({
+              data: validSources.map((src) => ({
+                orgId: auth.orgId,
+                assetId: src.id,
+                userId: auth.userId,
+                channel,
+                canvaDesignId: asset.canvaDesignId || null,
+                canvaDesignTitle,
+                clientIp: request.ip,
+                userAgent: request.headers['user-agent'] || null,
+              })),
+            });
+          }
+        }
 
         const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
 

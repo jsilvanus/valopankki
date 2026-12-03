@@ -1,8 +1,112 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
-import { getPresignedDownloadUrl, getObjectBuffer } from '../storage.js';
+import { getPresignedDownloadUrl, getObjectBuffer, putObject, buildOriginalKey } from '../storage.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const USAGE_CHANNEL_MAP: Record<string, string[]> = {
+  print_pdf: ['print', 'newspaper', 'brochure', 'flyer'],
+  print: ['print', 'newspaper', 'brochure', 'flyer'],
+  piprogram: ['info screen', 'web', 'some'],
+  sissi: ['info screen', 'web', 'some'],
+  signage: ['info screen', 'web', 'some'],
+  'signage-view': ['info screen', 'web', 'some'],
+  some: ['some'],
+  newspaper: ['newspaper'],
+  web: ['web'],
+  brochure: ['brochure'],
+  flyer: ['flyer'],
+  'info screen': ['info screen'],
+  info_screen: ['info screen'],
+  infoscreen: ['info screen'],
+};
+
+function isAssetUnavailable(asset: { status: string; deletedAt: Date | null }): boolean {
+  return (
+    asset.status === 'withdrawn' ||
+    asset.status === 'pending_deletion' ||
+    asset.status === 'archived' ||
+    asset.deletedAt != null
+  );
+}
+
+function isChannelAllowed(usageChannels: string[], intendedUsage: string): boolean {
+  if (!intendedUsage || usageChannels.length === 0) return true;
+  const normalized = usageChannels.map((c) => c.trim().toLowerCase()).filter(Boolean);
+  if (normalized.length === 0) return true;
+  if (normalized.includes('all channels') || normalized.includes('all')) {
+    return true;
+  }
+
+  const target = intendedUsage.trim().toLowerCase();
+  if (normalized.includes(target)) return true;
+
+  const mapped = USAGE_CHANNEL_MAP[target];
+  if (!mapped) return false;
+  return mapped.some((ch) => normalized.includes(ch));
+}
+
+function formatCanvaAssetSummary(
+  a: {
+    id: string;
+    title: string;
+    kind: string;
+    format: string;
+    mimeType: string;
+    isBrandAsset: boolean;
+    isPersonal: boolean;
+    personalGroupId?: string | null;
+    personalGroup?: { id: string; name: string } | null;
+    collections?: Array<{ collection: { id: string; name: string; isPrivate?: boolean } }>;
+    canvaDesignId?: string | null;
+    designerName?: string | null;
+    usesPhotos?: boolean;
+    photographer?: string | null;
+    usageChannels?: string[];
+    sourceAssetIds?: string[];
+    width: number | null;
+    height: number | null;
+    aspectRatio: number | null;
+    tags: string[];
+    dominantColors: string[];
+    createdAt: Date;
+  },
+  baseUrl: string,
+) {
+  const firstCol = a.collections?.[0]?.collection;
+  const collectionId = a.personalGroupId ?? firstCol?.id ?? null;
+  const collectionName = a.personalGroup?.name ?? firstCol?.name ?? null;
+  const isPrivate = a.isPersonal || Boolean(firstCol?.isPrivate);
+
+  return {
+    id: a.id,
+    title: a.title,
+    kind: a.kind,
+    format: a.format,
+    mimeType: a.mimeType,
+    isBrandAsset: a.isBrandAsset,
+    collectionId,
+    collectionName,
+    isPrivate,
+    canvaDesignId: a.canvaDesignId ?? null,
+    designerName: a.designerName ?? null,
+    usesPhotos: Boolean(a.usesPhotos),
+    photographer: a.photographer ?? null,
+    usageChannels: a.usageChannels ?? [],
+    usedAssetIds: a.sourceAssetIds ?? [],
+    width: a.width,
+    height: a.height,
+    aspectRatio: a.aspectRatio,
+    tags: a.tags,
+    dominantColors: a.dominantColors,
+    thumbnailUrl: `${baseUrl}/api/canva/v1/assets/${a.id}/thumbnail`,
+    useUrl: `${baseUrl}/api/canva/v1/assets/${a.id}/use`,
+    createdAt: a.createdAt.toISOString(),
+  };
+}
 
 export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // All canva routes require viewer auth
@@ -129,28 +233,54 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const query = request.query as { type?: string };
 
       return await withTenant(auth.orgId, async (tx) => {
-        const where: Record<string, unknown> = { orgId: auth.orgId };
+        const where: Record<string, unknown> = {
+          orgId: auth.orgId,
+          OR: [{ isPrivate: false }, { isPrivate: true, ownerId: auth.userId }],
+        };
         if (query.type && query.type !== 'all') {
           where.type = query.type;
         }
 
-        const collections = await tx.collection.findMany({
-          where,
-          include: {
-            _count: { select: { assets: true } },
-          },
-        });
+        const includePersonal = !query.type || query.type === 'all' || query.type === 'personal';
+
+        const [collections, personalGroups] = await Promise.all([
+          tx.collection.findMany({
+            where,
+            include: {
+              _count: { select: { assets: true } },
+            },
+          }),
+          includePersonal
+            ? tx.personalGroup.findMany({
+                where: { userId: auth.userId },
+                include: {
+                  _count: { select: { assets: true } },
+                },
+              })
+            : Promise.resolve([]),
+        ]);
 
         const baseUrl = `${request.protocol}://${request.hostname}`;
 
         return {
-          collections: collections.map((c) => ({
-            id: c.id,
-            name: c.name,
-            type: c.type,
-            assetCount: c._count.assets,
-            coverThumbnailUrl: `${baseUrl}/api/canva/v1/collections/${c.id}/cover`,
-          })),
+          collections: [
+            ...collections.map((c) => ({
+              id: c.id,
+              name: c.name,
+              type: c.type,
+              isPrivate: c.isPrivate || c.type === 'personal',
+              assetCount: c._count.assets,
+              coverThumbnailUrl: `${baseUrl}/api/canva/v1/collections/${c.id}/cover`,
+            })),
+            ...personalGroups.map((pg) => ({
+              id: pg.id,
+              name: pg.name,
+              type: 'personal',
+              isPrivate: true,
+              assetCount: pg._count.assets,
+              coverThumbnailUrl: `${baseUrl}/api/canva/v1/collections/${pg.id}/cover`,
+            })),
+          ],
         };
       });
     },
@@ -194,29 +324,43 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const skip = (page - 1) * limit;
 
       return await withTenant(auth.orgId, async (tx) => {
+        const andClauses: Record<string, unknown>[] = [
+          {
+            OR: [
+              { isPersonal: false },
+              { isPersonal: true, uploaderId: auth.userId },
+            ],
+          },
+        ];
+
+        if (q.search) {
+          andClauses.push({
+            OR: [
+              { title: { contains: q.search, mode: 'insensitive' } },
+              { description: { contains: q.search, mode: 'insensitive' } },
+              { tags: { has: q.search.toLowerCase() } },
+            ],
+          });
+        }
+
+        if (q.collectionId) {
+          andClauses.push({
+            OR: [
+              { collections: { some: { collectionId: q.collectionId } } },
+              { personalGroupId: q.collectionId },
+            ],
+          });
+        }
+
         const where: Record<string, unknown> = {
           orgId: auth.orgId,
           status: 'published',
-          isPersonal: false,
+          AND: andClauses,
         };
-
-        if (q.search) {
-          where.OR = [
-            { title: { contains: q.search, mode: 'insensitive' } },
-            { description: { contains: q.search, mode: 'insensitive' } },
-            { tags: { has: q.search.toLowerCase() } },
-          ];
-        }
 
         if (q.kind) where.kind = q.kind;
         if (q.format) where.format = q.format;
         if (q.brandKitOnly === true || q.brandKitOnly === 'true') where.isBrandAsset = true;
-
-        if (q.collectionId) {
-          where.collections = {
-            some: { collectionId: q.collectionId },
-          };
-        }
 
         const [items, totalItems] = await Promise.all([
           tx.asset.findMany({
@@ -224,6 +368,15 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             skip,
             take: limit,
             orderBy: { createdAt: 'desc' },
+            include: {
+              personalGroup: { select: { id: true, name: true } },
+              collections: {
+                include: {
+                  collection: { select: { id: true, name: true, isPrivate: true } },
+                },
+                take: 1,
+              },
+            },
           }),
           tx.asset.count({ where }),
         ]);
@@ -231,22 +384,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         const baseUrl = `${request.protocol}://${request.hostname}`;
 
         return {
-          items: items.map((a) => ({
-            id: a.id,
-            title: a.title,
-            kind: a.kind,
-            format: a.format,
-            mimeType: a.mimeType,
-            isBrandAsset: a.isBrandAsset,
-            width: a.width,
-            height: a.height,
-            aspectRatio: a.aspectRatio,
-            tags: a.tags,
-            dominantColors: a.dominantColors,
-            thumbnailUrl: `${baseUrl}/api/canva/v1/assets/${a.id}/thumbnail`,
-            useUrl: `${baseUrl}/api/canva/v1/assets/${a.id}/use`,
-            createdAt: a.createdAt.toISOString(),
-          })),
+          items: items.map((a) => formatCanvaAssetSummary(a, baseUrl)),
           pagination: {
             page,
             limit,
@@ -254,6 +392,197 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             totalPages: Math.ceil(totalItems / limit) || 1,
           },
         };
+      });
+    },
+  );
+
+  // 3b. POST /api/canva/v1/assets (Export Canva design into Valopankki)
+  app.post(
+    '/assets',
+    {
+      preHandler: [requireAuth('all', 'uploader')],
+      schema: {
+        description: 'Export a Canva design (image or video) into a Valopankki repository and collection',
+        tags: ['Canva API'],
+        body: {
+          type: 'object',
+          required: ['title', 'fileUrl'],
+          properties: {
+            title: { type: 'string', minLength: 1 },
+            fileUrl: { type: 'string', minLength: 1 },
+            mediaType: { type: 'string', enum: ['image', 'video'], default: 'image' },
+            canvaDesignId: { type: 'string' },
+            collectionId: { type: 'string' },
+            isPrivate: { type: 'boolean', default: false },
+            usageChannels: { type: 'array', items: { type: 'string' } },
+            designerName: { type: 'string' },
+            usesPhotos: { type: 'boolean', default: false },
+            photographerName: { type: 'string' },
+            usedAssetIds: { type: 'array', items: { type: 'string' } },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const body = request.body as {
+        title: string;
+        fileUrl: string;
+        mediaType?: 'image' | 'video';
+        canvaDesignId?: string;
+        collectionId?: string;
+        isPrivate?: boolean;
+        usageChannels?: string[];
+        designerName?: string;
+        usesPhotos?: boolean;
+        photographerName?: string;
+        usedAssetIds?: string[];
+      };
+
+      const title = body.title?.trim();
+      if (!title) {
+        return reply.status(400).send({ error: 'title is required', code: 'INVALID_INPUT' });
+      }
+
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(body.fileUrl);
+      } catch {
+        return reply.status(400).send({ error: 'Invalid fileUrl', code: 'INVALID_URL' });
+      }
+      if (parsedUrl.protocol !== 'https:') {
+        return reply.status(400).send({ error: 'fileUrl must use HTTPS', code: 'INVALID_URL' });
+      }
+
+      const downloadRes = await fetch(body.fileUrl);
+      if (!downloadRes.ok) {
+        return reply.status(502).send({
+          error: `Failed to download file from fileUrl (${downloadRes.status})`,
+          code: 'EXPORT_DOWNLOAD_FAILED',
+        });
+      }
+
+      const buffer = Buffer.from(await downloadRes.arrayBuffer());
+      const rawContentType = ((downloadRes.headers.get('content-type') || '').split(';')[0] ?? '').trim().toLowerCase();
+
+      const mimeToFormat: Record<string, { format: 'png' | 'jpeg' | 'webp' | 'mp4'; mimeType: string }> = {
+        'image/png': { format: 'png', mimeType: 'image/png' },
+        'image/jpeg': { format: 'jpeg', mimeType: 'image/jpeg' },
+        'image/jpg': { format: 'jpeg', mimeType: 'image/jpeg' },
+        'image/webp': { format: 'webp', mimeType: 'image/webp' },
+        'video/mp4': { format: 'mp4', mimeType: 'video/mp4' },
+      };
+
+      let resolved = mimeToFormat[rawContentType];
+      if (!resolved) {
+        const lowerPath = parsedUrl.pathname.toLowerCase();
+        if (body.mediaType === 'video' || lowerPath.endsWith('.mp4')) {
+          resolved = { format: 'mp4', mimeType: 'video/mp4' };
+        } else if (lowerPath.endsWith('.jpg') || lowerPath.endsWith('.jpeg')) {
+          resolved = { format: 'jpeg', mimeType: 'image/jpeg' };
+        } else if (lowerPath.endsWith('.webp')) {
+          resolved = { format: 'webp', mimeType: 'image/webp' };
+        } else {
+          resolved = { format: 'png', mimeType: 'image/png' };
+        }
+      }
+
+      const assetId = randomUUID();
+      const fileName = `${assetId}.${resolved.format}`;
+      const s3OriginalKey = buildOriginalKey(auth.orgId, assetId, fileName);
+
+      await putObject(s3OriginalKey, buffer, resolved.mimeType);
+
+      const usedAssetIds = Array.isArray(body.usedAssetIds) ? body.usedAssetIds.filter(Boolean) : [];
+      const usageChannels = Array.isArray(body.usageChannels) ? body.usageChannels.filter(Boolean) : [];
+      const usesPhotos = Boolean(body.usesPhotos);
+      const kind = body.mediaType === 'video' ? 'video' : 'graphic';
+
+      return await withTenant(auth.orgId, async (tx) => {
+        let matchedCollection: { id: string; name: string; isPrivate: boolean } | null = null;
+        let matchedPersonalGroup: { id: string; name: string } | null = null;
+
+        if (body.collectionId) {
+          matchedCollection = await tx.collection.findFirst({
+            where: { id: body.collectionId, orgId: auth.orgId },
+            select: { id: true, name: true, isPrivate: true },
+          });
+          if (!matchedCollection) {
+            matchedPersonalGroup = await tx.personalGroup.findFirst({
+              where: { id: body.collectionId, userId: auth.userId },
+              select: { id: true, name: true },
+            });
+          }
+        }
+
+        const isPersonal = Boolean(body.isPrivate) || Boolean(matchedPersonalGroup) || Boolean(matchedCollection?.isPrivate);
+
+        const asset = await tx.asset.create({
+          data: {
+            id: assetId,
+            orgId: auth.orgId,
+            uploaderId: auth.userId,
+            personalGroupId: matchedPersonalGroup?.id ?? null,
+            title,
+            kind,
+            format: resolved.format,
+            mimeType: resolved.mimeType,
+            s3OriginalKey,
+            fileName,
+            fileSizeBytes: BigInt(buffer.length),
+            status: 'published',
+            isPersonal,
+            canvaDesignId: body.canvaDesignId ?? null,
+            designerName: body.designerName ?? null,
+            usesPhotos,
+            photographer: usesPhotos ? (body.photographerName ?? null) : null,
+            usageChannels,
+            sourceAssetIds: usedAssetIds,
+          },
+          include: {
+            personalGroup: { select: { id: true, name: true } },
+            collections: {
+              include: {
+                collection: { select: { id: true, name: true, isPrivate: true } },
+              },
+              take: 1,
+            },
+          },
+        });
+
+        if (matchedCollection) {
+          const colLink = await tx.collectionAsset.create({
+            data: {
+              collectionId: matchedCollection.id,
+              assetId: asset.id,
+            },
+          });
+          asset.collections = [{ ...colLink, collection: matchedCollection }];
+        }
+
+        if (usedAssetIds.length > 0) {
+          const validSources = await tx.asset.findMany({
+            where: { id: { in: usedAssetIds }, orgId: auth.orgId },
+            select: { id: true },
+          });
+          if (validSources.length > 0) {
+            await tx.assetUsageLog.createMany({
+              data: validSources.map((src) => ({
+                orgId: auth.orgId,
+                assetId: src.id,
+                userId: auth.userId,
+                channel: 'canva',
+                canvaDesignId: body.canvaDesignId ?? null,
+                canvaDesignTitle: title,
+                clientIp: request.ip,
+                userAgent: request.headers['user-agent'] || null,
+              })),
+            });
+          }
+        }
+
+        const baseUrl = `${request.protocol}://${request.hostname}`;
+        return reply.status(201).send(formatCanvaAssetSummary(asset, baseUrl));
       });
     },
   );
@@ -340,18 +669,44 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         }
 
         // 1. Record immutable usage log
+        const channel = body.channel || 'canva';
+        const canvaDesignId = body.canvaDesignId || asset.canvaDesignId || null;
+        const canvaDesignTitle = body.canvaDesignTitle || null;
+
         const log = await tx.assetUsageLog.create({
           data: {
             orgId: auth.orgId,
             assetId: asset.id,
             userId: auth.userId,
-            channel: body.channel || 'canva',
-            canvaDesignId: body.canvaDesignId || null,
-            canvaDesignTitle: body.canvaDesignTitle || null,
+            channel,
+            canvaDesignId,
+            canvaDesignTitle,
             clientIp: request.ip,
             userAgent: request.headers['user-agent'] || null,
           },
         });
+
+        // Propagate usage to embedded source assets
+        if (asset.sourceAssetIds && asset.sourceAssetIds.length > 0) {
+          const validSources = await tx.asset.findMany({
+            where: { id: { in: asset.sourceAssetIds }, orgId: auth.orgId },
+            select: { id: true },
+          });
+          if (validSources.length > 0) {
+            await tx.assetUsageLog.createMany({
+              data: validSources.map((src) => ({
+                orgId: auth.orgId,
+                assetId: src.id,
+                userId: auth.userId,
+                channel,
+                canvaDesignId,
+                canvaDesignTitle: canvaDesignTitle || asset.title,
+                clientIp: request.ip,
+                userAgent: request.headers['user-agent'] || null,
+              })),
+            });
+          }
+        }
 
         // 2. Generate presigned download URL for Canva to fetch original master
         const downloadUrl = await getPresignedDownloadUrl(asset.s3OriginalKey, 900);
@@ -384,6 +739,211 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             downloadUrl,
           },
           recordedAt: log.timestamp.toISOString(),
+        };
+      });
+    },
+  );
+
+  // 6. POST /api/canva/v1/assets/check-usage (Downstream consent & channel check)
+  app.post(
+    '/assets/check-usage',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description:
+          'Check consent status, transitive source asset consent, and channel permissions for assets',
+        tags: ['Canva API'],
+        body: {
+          type: 'object',
+          required: ['assetIds'],
+          properties: {
+            assetIds: { type: 'array', items: { type: 'string' } },
+            intendedUsage: { type: 'string' },
+            exportTarget: { type: 'string' },
+            canvaDesignId: { type: 'string' },
+          },
+        },
+        response: {
+          200: {
+            type: 'object',
+            properties: {
+              allowed: { type: 'boolean' },
+              downstreamStop: { type: 'boolean' },
+              intendedUsage: { type: 'string' },
+              checkedAt: { type: 'string' },
+              results: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    assetId: { type: 'string' },
+                    title: { type: 'string' },
+                    allowed: { type: 'boolean' },
+                    consentWithdrawn: { type: 'boolean' },
+                    code: {
+                      type: 'string',
+                      enum: [
+                        'OK',
+                        'CONSENT_WITHDRAWN',
+                        'DOWNSTREAM_CONSENT_WITHDRAWN',
+                        'CHANNEL_NOT_ALLOWED',
+                        'NOT_FOUND',
+                      ],
+                    },
+                    reason: { type: 'string' },
+                    blockedBySourceIds: { type: 'array', items: { type: 'string' } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const auth = request.auth!;
+      const body = (request.body || {}) as {
+        assetIds?: string[];
+        intendedUsage?: string;
+        exportTarget?: string;
+        canvaDesignId?: string;
+      };
+
+      const requestedIds = Array.isArray(body.assetIds) ? body.assetIds : [];
+      const intendedUsage = (body.intendedUsage || body.exportTarget || '').trim();
+
+      return await withTenant(auth.orgId, async (tx) => {
+        type CheckedAsset = {
+          id: string;
+          title: string;
+          status: string;
+          deletedAt: Date | null;
+          usageChannels: string[];
+          sourceAssetIds: string[];
+        };
+
+        const assetMap = new Map<string, CheckedAsset>();
+        const fetchedIds = new Set<string>();
+        let frontier = Array.from(new Set(requestedIds.filter((id) => UUID_RE.test(id))));
+
+        while (frontier.length > 0) {
+          const batch = frontier.filter((id) => !fetchedIds.has(id));
+          if (batch.length === 0) break;
+          for (const id of batch) fetchedIds.add(id);
+
+          const rows = await tx.asset.findMany({
+            where: { id: { in: batch }, orgId: auth.orgId },
+            select: {
+              id: true,
+              title: true,
+              status: true,
+              deletedAt: true,
+              usageChannels: true,
+              sourceAssetIds: true,
+            },
+          });
+
+          const nextFrontier: string[] = [];
+          for (const row of rows) {
+            assetMap.set(row.id, row);
+            for (const srcId of row.sourceAssetIds ?? []) {
+              if (UUID_RE.test(srcId) && !fetchedIds.has(srcId)) {
+                nextFrontier.push(srcId);
+              }
+            }
+          }
+          frontier = Array.from(new Set(nextFrontier));
+        }
+
+        const results = requestedIds.map((assetId) => {
+          const asset = assetMap.get(assetId);
+          if (!asset) {
+            return {
+              assetId,
+              title: '',
+              allowed: false,
+              consentWithdrawn: false,
+              code: 'NOT_FOUND' as const,
+              reason: 'Asset not found',
+            };
+          }
+
+          if (isAssetUnavailable(asset)) {
+            return {
+              assetId: asset.id,
+              title: asset.title,
+              allowed: false,
+              consentWithdrawn: true,
+              code: 'CONSENT_WITHDRAWN' as const,
+              reason: 'Consent withdrawn or asset unavailable',
+            };
+          }
+
+          const visited = new Set<string>([asset.id]);
+          const queue = [...(asset.sourceAssetIds ?? [])];
+          const blockedBySourceIds: string[] = [];
+
+          while (queue.length > 0) {
+            const srcId = queue.shift()!;
+            if (visited.has(srcId)) continue;
+            visited.add(srcId);
+
+            const src = assetMap.get(srcId);
+            if (!src) continue;
+
+            if (isAssetUnavailable(src)) {
+              blockedBySourceIds.push(src.id);
+            }
+
+            for (const nextId of src.sourceAssetIds ?? []) {
+              if (!visited.has(nextId)) {
+                queue.push(nextId);
+              }
+            }
+          }
+
+          if (blockedBySourceIds.length > 0) {
+            return {
+              assetId: asset.id,
+              title: asset.title,
+              allowed: false,
+              consentWithdrawn: true,
+              code: 'DOWNSTREAM_CONSENT_WITHDRAWN' as const,
+              reason: 'Downstream stop: embedded source asset consent withdrawn',
+              blockedBySourceIds,
+            };
+          }
+
+          if (intendedUsage && !isChannelAllowed(asset.usageChannels ?? [], intendedUsage)) {
+            return {
+              assetId: asset.id,
+              title: asset.title,
+              allowed: false,
+              consentWithdrawn: false,
+              code: 'CHANNEL_NOT_ALLOWED' as const,
+              reason: 'Intended usage not permitted for this asset',
+            };
+          }
+
+          return {
+            assetId: asset.id,
+            title: asset.title,
+            allowed: true,
+            consentWithdrawn: false,
+            code: 'OK' as const,
+            reason: 'Asset is cleared for use',
+          };
+        });
+
+        const allowed = results.every((r) => r.allowed);
+        const downstreamStop = results.some((r) => r.consentWithdrawn);
+
+        return {
+          allowed,
+          downstreamStop,
+          intendedUsage,
+          checkedAt: new Date().toISOString(),
+          results,
         };
       });
     },

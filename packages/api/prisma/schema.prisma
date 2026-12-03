@@ -79,7 +79,8 @@ model Collection {
   orgId       String   @map("org_id") @db.Uuid
   ownerId     String?  @map("owner_id") @db.Uuid
   name        String
-  type        String   @default("curated") // 'brand_kit', 'church_year', 'curated', 'user_curated'
+  type        String   @default("curated") // 'brand_kit', 'church_year', 'curated', 'user_curated', 'personal'
+  isPrivate   Boolean  @default(false) @map("is_private")
   description String?
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
@@ -114,6 +115,11 @@ model Asset {
   isBrandAsset   Boolean  @default(false) @map("is_brand_asset")
   isPersonal     Boolean  @default(false) @map("is_personal")
   photographer   String?
+  canvaDesignId  String?  @map("canva_design_id")
+  designerName   String?  @map("designer_name")
+  usesPhotos     Boolean  @default(false) @map("uses_photos")
+  usageChannels  String[] @default([]) @map("usage_channels")
+  sourceAssetIds String[] @default([]) @map("source_asset_ids")
   sequenceNumber String?  @map("sequence_number")
   deletedAt      DateTime? @map("deleted_at")
   retentionHours Int?     @map("retention_hours")
