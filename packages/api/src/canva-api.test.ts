@@ -138,90 +138,95 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
         'Bearer mock:sub-canva-viewer:viewer@riihimaenseurakunta.fi:Canva Viewer:parish/riihimaki/valopankki-all-viewer',
     };
 
-    const { withdrawnPhoto, intermediateGraphic, exportedDesign, printOnlyAsset, allChannelsAsset } =
-      await withTenant(orgId, async (tx) => {
-        const withdrawnPhoto = await tx.asset.create({
-          data: {
-            orgId,
-            title: 'Withdrawn Source Photo',
-            format: 'jpeg',
-            kind: 'photo',
-            mimeType: 'image/jpeg',
-            s3OriginalKey: `${orgId}/assets/withdrawn-photo.jpg`,
-            fileName: 'withdrawn-photo.jpg',
-            fileSizeBytes: BigInt(100),
-            status: 'withdrawn',
-          },
-        });
-
-        const intermediateGraphic = await tx.asset.create({
-          data: {
-            orgId,
-            title: 'Intermediate Graphic',
-            format: 'png',
-            kind: 'graphic',
-            mimeType: 'image/png',
-            s3OriginalKey: `${orgId}/assets/intermediate.png`,
-            fileName: 'intermediate.png',
-            fileSizeBytes: BigInt(100),
-            status: 'published',
-            sourceAssetIds: [withdrawnPhoto.id],
-          },
-        });
-
-        const exportedDesign = await tx.asset.create({
-          data: {
-            orgId,
-            title: 'Canva Export Using Intermediate',
-            format: 'png',
-            kind: 'graphic',
-            mimeType: 'image/png',
-            s3OriginalKey: `${orgId}/assets/exported.png`,
-            fileName: 'exported.png',
-            fileSizeBytes: BigInt(100),
-            status: 'published',
-            sourceAssetIds: [intermediateGraphic.id],
-          },
-        });
-
-        const printOnlyAsset = await tx.asset.create({
-          data: {
-            orgId,
-            title: 'Print Only Poster',
-            format: 'png',
-            kind: 'graphic',
-            mimeType: 'image/png',
-            s3OriginalKey: `${orgId}/assets/print-only.png`,
-            fileName: 'print-only.png',
-            fileSizeBytes: BigInt(100),
-            status: 'published',
-            usageChannels: ['Print', 'Newspaper'],
-          },
-        });
-
-        const allChannelsAsset = await tx.asset.create({
-          data: {
-            orgId,
-            title: 'All Channels Banner',
-            format: 'png',
-            kind: 'graphic',
-            mimeType: 'image/png',
-            s3OriginalKey: `${orgId}/assets/all-channels.png`,
-            fileName: 'all-channels.png',
-            fileSizeBytes: BigInt(100),
-            status: 'published',
-            usageChannels: ['All channels'],
-          },
-        });
-
-        return {
-          withdrawnPhoto,
-          intermediateGraphic,
-          exportedDesign,
-          printOnlyAsset,
-          allChannelsAsset,
-        };
+    const {
+      withdrawnPhoto,
+      intermediateGraphic,
+      exportedDesign,
+      printOnlyAsset,
+      allChannelsAsset,
+    } = await withTenant(orgId, async (tx) => {
+      const withdrawnPhoto = await tx.asset.create({
+        data: {
+          orgId,
+          title: 'Withdrawn Source Photo',
+          format: 'jpeg',
+          kind: 'photo',
+          mimeType: 'image/jpeg',
+          s3OriginalKey: `${orgId}/assets/withdrawn-photo.jpg`,
+          fileName: 'withdrawn-photo.jpg',
+          fileSizeBytes: BigInt(100),
+          status: 'withdrawn',
+        },
       });
+
+      const intermediateGraphic = await tx.asset.create({
+        data: {
+          orgId,
+          title: 'Intermediate Graphic',
+          format: 'png',
+          kind: 'graphic',
+          mimeType: 'image/png',
+          s3OriginalKey: `${orgId}/assets/intermediate.png`,
+          fileName: 'intermediate.png',
+          fileSizeBytes: BigInt(100),
+          status: 'published',
+          sourceAssetIds: [withdrawnPhoto.id],
+        },
+      });
+
+      const exportedDesign = await tx.asset.create({
+        data: {
+          orgId,
+          title: 'Canva Export Using Intermediate',
+          format: 'png',
+          kind: 'graphic',
+          mimeType: 'image/png',
+          s3OriginalKey: `${orgId}/assets/exported.png`,
+          fileName: 'exported.png',
+          fileSizeBytes: BigInt(100),
+          status: 'published',
+          sourceAssetIds: [intermediateGraphic.id],
+        },
+      });
+
+      const printOnlyAsset = await tx.asset.create({
+        data: {
+          orgId,
+          title: 'Print Only Poster',
+          format: 'png',
+          kind: 'graphic',
+          mimeType: 'image/png',
+          s3OriginalKey: `${orgId}/assets/print-only.png`,
+          fileName: 'print-only.png',
+          fileSizeBytes: BigInt(100),
+          status: 'published',
+          usageChannels: ['Print', 'Newspaper'],
+        },
+      });
+
+      const allChannelsAsset = await tx.asset.create({
+        data: {
+          orgId,
+          title: 'All Channels Banner',
+          format: 'png',
+          kind: 'graphic',
+          mimeType: 'image/png',
+          s3OriginalKey: `${orgId}/assets/all-channels.png`,
+          fileName: 'all-channels.png',
+          fileSizeBytes: BigInt(100),
+          status: 'published',
+          usageChannels: ['All channels'],
+        },
+      });
+
+      return {
+        withdrawnPhoto,
+        intermediateGraphic,
+        exportedDesign,
+        printOnlyAsset,
+        allChannelsAsset,
+      };
+    });
 
     // 1. Mixed batch: OK + NOT_FOUND + direct CONSENT_WITHDRAWN + transitive DOWNSTREAM_CONSENT_WITHDRAWN
     const missingId = '00000000-0000-0000-0000-000000000000';
@@ -346,7 +351,9 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
     });
     expect(res1.statusCode).toBe(200);
     const body1 = res1.json();
-    const defaults1 = body1.collections.filter((c: { isDefault?: boolean }) => c.isDefault === true);
+    const defaults1 = body1.collections.filter(
+      (c: { isDefault?: boolean }) => c.isDefault === true,
+    );
     expect(defaults1).toHaveLength(1);
     expect(defaults1[0]).toMatchObject({
       isPrivate: true,
@@ -375,7 +382,9 @@ describe('Dedicated Canva API (/api/canva/v1) & OpenAPI Specification', () => {
     });
     expect(res2.statusCode).toBe(200);
     const body2 = res2.json();
-    const defaults2 = body2.collections.filter((c: { isDefault?: boolean }) => c.isDefault === true);
+    const defaults2 = body2.collections.filter(
+      (c: { isDefault?: boolean }) => c.isDefault === true,
+    );
     expect(defaults2).toHaveLength(1);
     expect(defaults2[0].id).not.toBe(defaults1[0].id);
     expect(body2.collections.some((c: { id: string }) => c.id === defaults1[0].id)).toBe(false);

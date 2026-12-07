@@ -3,7 +3,12 @@ import type { PrismaClient } from '@prisma/client';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
-import { getPresignedDownloadUrl, getObjectBuffer, putObject, buildOriginalKey } from '../storage.js';
+import {
+  getPresignedDownloadUrl,
+  getObjectBuffer,
+  putObject,
+  buildOriginalKey,
+} from '../storage.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -474,10 +479,7 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       return await withTenant(auth.orgId, async (tx) => {
         const andClauses: Record<string, unknown>[] = [
           {
-            OR: [
-              { isPersonal: false },
-              { isPersonal: true, uploaderId: auth.userId },
-            ],
+            OR: [{ isPersonal: false }, { isPersonal: true, uploaderId: auth.userId }],
           },
         ];
 
@@ -591,7 +593,8 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     '/assets/:id',
     {
       schema: {
-        description: 'Get full Canva asset details including creator, tags, dimensions, size, and collection item number',
+        description:
+          'Get full Canva asset details including creator, tags, dimensions, size, and collection item number',
         tags: ['Canva API'],
         params: {
           type: 'object',
@@ -639,7 +642,8 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     {
       preHandler: [requireAuth('all', 'uploader')],
       schema: {
-        description: 'Export a Canva design (image or video) into a Valopankki repository and collection',
+        description:
+          'Export a Canva design (image or video) into a Valopankki repository and collection',
         tags: ['Canva API'],
         body: {
           type: 'object',
@@ -708,9 +712,14 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       const buffer = Buffer.from(await downloadRes.arrayBuffer());
-      const rawContentType = ((downloadRes.headers.get('content-type') || '').split(';')[0] ?? '').trim().toLowerCase();
+      const rawContentType = ((downloadRes.headers.get('content-type') || '').split(';')[0] ?? '')
+        .trim()
+        .toLowerCase();
 
-      const mimeToFormat: Record<string, { format: 'png' | 'jpeg' | 'webp' | 'mp4'; mimeType: string }> = {
+      const mimeToFormat: Record<
+        string,
+        { format: 'png' | 'jpeg' | 'webp' | 'mp4'; mimeType: string }
+      > = {
         'image/png': { format: 'png', mimeType: 'image/png' },
         'image/jpeg': { format: 'jpeg', mimeType: 'image/jpeg' },
         'image/jpg': { format: 'jpeg', mimeType: 'image/jpeg' },
@@ -746,8 +755,12 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       await putObject(s3OriginalKey, buffer, resolved.mimeType);
 
-      const usedAssetIds = Array.isArray(body.usedAssetIds) ? body.usedAssetIds.filter(Boolean) : [];
-      const usageChannels = Array.isArray(body.usageChannels) ? body.usageChannels.filter(Boolean) : [];
+      const usedAssetIds = Array.isArray(body.usedAssetIds)
+        ? body.usedAssetIds.filter(Boolean)
+        : [];
+      const usageChannels = Array.isArray(body.usageChannels)
+        ? body.usageChannels.filter(Boolean)
+        : [];
       const tags = normalizeTags(body.tags);
       const description = body.description?.trim() || null;
       const creatorEmail = body.creatorEmail?.trim() || body.creator?.trim() || auth.email || null;
@@ -793,7 +806,10 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           };
         }
 
-        const isPersonal = Boolean(body.isPrivate) || Boolean(matchedPersonalGroup) || Boolean(matchedCollection?.isPrivate);
+        const isPersonal =
+          Boolean(body.isPrivate) ||
+          Boolean(matchedPersonalGroup) ||
+          Boolean(matchedCollection?.isPrivate);
 
         const asset = await tx.asset.create({
           data: {
