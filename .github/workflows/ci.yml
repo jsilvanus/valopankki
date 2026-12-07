@@ -8,6 +8,26 @@ on:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    env:
+      # The API tests use the same PostgreSQL and S3 settings as docker-compose.yml.
+      DATABASE_URL: postgresql://valopankki:valopankki@localhost:5433/valopankki
+      S3_ENDPOINT: http://localhost:9005
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY_ID: valopankki
+      S3_SECRET_ACCESS_KEY: valopankki-local
+      S3_BUCKET: valopankki
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: valopankki
+          POSTGRES_USER: valopankki
+          POSTGRES_PASSWORD: valopankki
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U valopankki -d valopankki"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -19,6 +39,17 @@ jobs:
           cache: pnpm
       - run: pnpm install --no-frozen-lockfile
       - run: pnpm --filter @valopankki/api db:generate
+      - name: Start S3 (VersityGW, as in docker-compose.yml)
+        run: |
+          docker run -d --name s3 -p 9005:7070 \
+            -e ROOT_ACCESS_KEY=valopankki -e ROOT_SECRET_KEY=valopankki-local \
+            --entrypoint /bin/sh versity/versitygw:latest \
+            -c "mkdir -p /data/s3 /data/versions /data/iam && exec versitygw --port=:7070 --health=/health --iam-dir=/data/iam --quiet posix --versioning-dir=/data/versions /data/s3"
+          timeout 90 bash -c 'until curl -fsS http://localhost:9005/health >/dev/null; do sleep 1; done'
+      - name: Prepare database (app role and migrations)
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f packages/api/prisma/app_role.sql
+          pnpm --filter @valopankki/api exec prisma migrate deploy
       - run: pnpm format:check
       - run: pnpm lint
       - run: pnpm typecheck
