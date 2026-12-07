@@ -41,6 +41,7 @@ Architecture Decision Records (ADRs) document durable architectural choices for 
 - [ADR 0016: Licence Activation and Media Delivery](./0016-licence-activation-and-media-delivery.md) — Proposed
 - [ADR 0017: Marketplace Preview and Recipient Scope](./0017-marketplace-preview-and-recipient-scope.md) — Proposed
 - [ADR 0018: Brand Kit, Multi-Asset Media Library, and Canva-First MVP](./0018-brand-kit-media-library-and-canva-first-mvp.md) — Accepted
+- [ADR 0020: Optional fffleet Backend for Asset Image Variants](./0020-optional-fleet-image-processing.md) — Proposed
 - [ADR 0019: Externalized GDPR Consent, Depicted-Person Contracts, and Creator Rights Vault](./0019-externalized-gdpr-and-rights-vault-contract.md) — Accepted
 
 ## Important distinction

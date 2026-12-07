@@ -43,8 +43,16 @@ COPY packages/worker/package.json ./packages/worker/
 COPY packages/api/package.json ./packages/api/
 COPY packages/web/package.json ./packages/web/
 
+# LOCAL_PROCESSING=true keeps sharp (in-process image variants, WORK_BACKEND=local).
+# LOCAL_PROCESSING=false builds the -lean image without sharp; use it with WORK_BACKEND=fleet.
+ARG LOCAL_PROCESSING=true
+
 # Install production dependencies only
-RUN pnpm install --prod --frozen-lockfile
+RUN if [ "$LOCAL_PROCESSING" = "true" ]; then \
+      pnpm install --prod --frozen-lockfile; \
+    else \
+      pnpm install --prod --frozen-lockfile --no-optional; \
+    fi
 
 # Copy compiled outputs from builder
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
