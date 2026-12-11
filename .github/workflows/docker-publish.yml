@@ -49,7 +49,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          build-args: VITE_BASE_URL=/
+          build-args: |
+            VITE_BASE_URL=/
+            LOCAL_PROCESSING=true
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
