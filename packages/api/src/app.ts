@@ -112,9 +112,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   const webDistPath = process.env.WEB_DIST_PATH || resolve(currentDir, '../../web/dist');
   const domainPath = process.env.DOMAIN_PATH || '/';
 
-  logger.info(`Static files: webDistPath=${webDistPath}, DOMAIN_PATH=${domainPath}`);
-  logger.info(`process.env keys containing DOMAIN: ${Object.keys(process.env).filter(k => k.includes('DOMAIN')).map(k => `${k}=${process.env[k]}`).join(', ')}`);
-
   if (existsSync(webDistPath)) {
     // Serve static assets and fallback
     await app.register(fastifyStatic, {
@@ -125,7 +122,6 @@ export async function buildApp(): Promise<FastifyInstance> {
 
     // For subdirectory deployments, inject base tag into index.html
     if (domainPath && domainPath !== '/') {
-      logger.info(`Registering onSend hook to inject base tag: ${domainPath}`);
       app.addHook('onSend', async (request, reply, payload) => {
         const contentType = reply.getHeader('content-type');
         // Inject base tag for index.html responses (at root or via fallback)
