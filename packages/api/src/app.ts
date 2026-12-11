@@ -126,7 +126,16 @@ export async function buildApp(): Promise<FastifyInstance> {
         const contentType = reply.getHeader('content-type');
         // Inject base tag for index.html responses (at root or via fallback)
         if (typeof contentType === 'string' && contentType.includes('text/html')) {
-          let html = payload?.toString() || '';
+          let html: string;
+          if (Buffer.isBuffer(payload)) {
+            html = payload.toString('utf-8');
+          } else if (typeof payload === 'string') {
+            html = payload;
+          } else {
+            // For streams or other types, don't modify
+            return payload;
+          }
+          
           if (!html.includes('<base')) {
             html = html.replace(
               '</head>',
