@@ -8,10 +8,11 @@ import type {
   PersonalGroup,
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
+import { getAccessToken } from './auth.js';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
-// Default auth header with superuser privileges to allow tenant control
+// Default auth header with superuser privileges to allow tenant control (dev/demo mode)
 export const MOCK_AUTH_HEADER =
   'Bearer mock:super-admin:paakayttaja@riihimaenseurakunta.fi:Pääkäyttäjä:valopankki-superuser,parish/riihimaki/valopankki-all-admin';
 
@@ -37,8 +38,12 @@ const clientBrandKit: BrandKit = { ...SAMPLE_BRAND_KIT };
 const clientUsageLogs: UsageLog[] = [...SAMPLE_USAGE_LOGS];
 
 function getHeaders(customHeaders: Record<string, string> = {}): HeadersInit {
+  // Try to use real OIDC token first, fall back to mock token for development
+  const accessToken = getAccessToken();
+  const authHeader = accessToken ? `Bearer ${accessToken}` : MOCK_AUTH_HEADER;
+
   return {
-    Authorization: MOCK_AUTH_HEADER,
+    Authorization: authHeader,
     'X-Parish-Slug': activeParishSlug,
     ...customHeaders,
   };
