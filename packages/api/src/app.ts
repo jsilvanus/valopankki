@@ -113,28 +113,30 @@ export async function buildApp(): Promise<FastifyInstance> {
   const domainPath = process.env.DOMAIN_PATH || '/';
 
   if (existsSync(webDistPath)) {
-    // For subdirectory deployments, serve index.html with injected base tag
-    if (domainPath && domainPath !== '/') {
-      const indexPath = resolve(webDistPath, 'index.html');
-      
-      app.get('/', async (request, reply) => {
-        let html = readFileSync(indexPath, 'utf-8');
-        if (!html.includes('<base')) {
-          html = html.replace(
-            '</head>',
-            `  <base href="${domainPath}" />\n  </head>`
-          );
-        }
-        return reply.type('text/html').send(html);
-      });
-    }
-
     // Serve static assets and fallback
     await app.register(fastifyStatic, {
       root: webDistPath,
       prefix: '/',
       wildcard: false,
     });
+
+    // For subdirectory deployments, inject base tag into index.html
+    if (domainPath && domainPath !== '/') {
+      app.addHook('onSend', async (request, reply, payload) => {
+        const contentType = reply.getHeader('content-type');
+        if (request.url === '/' && typeof contentType === 'string' && contentType.includes('text/html')) {
+          let html = payload?.toString() || '';
+          if (!html.includes('<base')) {
+            html = html.replace(
+              '</head>',
+              `  <base href="${domainPath}" />\n  </head>`
+            );
+          }
+          return html;
+        }
+        return payload;
+      });
+    }
 
     app.setNotFoundHandler((request, reply) => {
       if (
