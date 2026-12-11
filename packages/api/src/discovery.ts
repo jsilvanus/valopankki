@@ -33,7 +33,9 @@ export async function startValopankkiDiscovery(
   const clientSecret = env.TUNNUS_CLIENT_SECRET?.trim();
   const endpointUrl = env.PUBLIC_URL?.trim().replace(/\/+$/, '');
   if (!clientId || !clientSecret || !endpointUrl) {
-    log.warn('Discovery enabled but TUNNUS_CLIENT_ID, TUNNUS_CLIENT_SECRET or PUBLIC_URL is missing; skipping');
+    log.warn(
+      'Discovery enabled but TUNNUS_CLIENT_ID, TUNNUS_CLIENT_SECRET or PUBLIC_URL is missing; skipping',
+    );
     return null;
   }
 
