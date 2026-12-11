@@ -115,20 +115,19 @@ export async function buildApp(): Promise<FastifyInstance> {
     // Middleware to inject base tag if needed for subdirectory deployment
     if (domainPath && domainPath !== '/') {
       app.addHook('onSend', async (request, reply, payload) => {
-        // Only intercept index.html responses
-        if (
-          reply.getHeader('content-type')?.toString().includes('text/html') &&
-          request.url === '/'
-        ) {
-          let html = payload?.toString() || '';
+        // Only intercept index.html (HTML content at root path)
+        const contentType = reply.getHeader('content-type')?.toString() || '';
+        if (contentType.includes('text/html') && request.url === '/') {
+          const html = (payload?.toString() || '');
           if (html && !html.includes('<base')) {
-            html = html.replace(
+            return html.replace(
               '</head>',
               `  <base href="${domainPath}" />\n  </head>`
             );
-            return html;
           }
         }
+        // Return original payload for all other cases
+        return payload;
       });
     }
 
