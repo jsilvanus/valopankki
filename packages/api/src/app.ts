@@ -114,19 +114,19 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (existsSync(webDistPath)) {
     // Middleware to inject base tag if needed for subdirectory deployment
     if (domainPath && domainPath !== '/') {
-      app.addHook('onSend', async (request, reply) => {
+      app.addHook('onSend', async (request, reply, payload) => {
         // Only intercept index.html responses
         if (
           reply.getHeader('content-type')?.toString().includes('text/html') &&
           request.url === '/'
         ) {
-          let html = reply.getPayload();
-          if (typeof html === 'string' && !html.includes('<base')) {
+          let html = payload?.toString() || '';
+          if (html && !html.includes('<base')) {
             html = html.replace(
               '</head>',
               `  <base href="${domainPath}" />\n  </head>`
             );
-            reply.send(html);
+            return html;
           }
         }
       });
