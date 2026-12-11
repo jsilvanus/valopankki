@@ -24,6 +24,10 @@ COPY tsconfig.json ./
 
 # Generate Prisma Client and compile all workspace packages
 RUN pnpm --filter @valopankki/api db:generate
+
+# Build with optional base URL for subdirectory deployments (e.g., /valopankki/)
+ARG VITE_BASE_URL=/
+ENV VITE_BASE_URL=${VITE_BASE_URL}
 RUN pnpm -r build
 
 # Stage 2: Production runner
