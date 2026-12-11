@@ -24,11 +24,12 @@
     "@fastify/swagger-ui": "^5.2.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@prisma/client": "^6.15.0",
+    "@tunnus/discovery": "0.2.0",
     "fastify": "^5.5.0",
+    "fffleet": "^2.10.0",
     "jose": "^6.2.18",
     "prisma": "^6.15.0",
-    "zod": "^4.0.17",
-    "fffleet": "^2.10.0"
+    "zod": "^4.0.17"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
