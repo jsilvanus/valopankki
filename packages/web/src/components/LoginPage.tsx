@@ -4,8 +4,8 @@ import { initiateOidcLogin } from '../auth.js';
 import './LoginPage.css';
 
 export const LoginPage: React.FC = () => {
-  const handleSSOClick = () => {
-    initiateOidcLogin('valopankki');
+  const handleSSOClick = async () => {
+    await initiateOidcLogin('valopankki');
   };
 
   return (

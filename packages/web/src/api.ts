@@ -8,7 +8,7 @@ import type {
   PersonalGroup,
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
-import { getAccessToken } from './auth.js';
+import { isAuthenticated } from './auth.js';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? '';
 
@@ -38,12 +38,8 @@ const clientBrandKit: BrandKit = { ...SAMPLE_BRAND_KIT };
 const clientUsageLogs: UsageLog[] = [...SAMPLE_USAGE_LOGS];
 
 function getHeaders(customHeaders: Record<string, string> = {}): HeadersInit {
-  // Try to use real OIDC token first, fall back to mock token for development
-  const accessToken = getAccessToken();
-  const authHeader = accessToken ? `Bearer ${accessToken}` : MOCK_AUTH_HEADER;
-
+  // Use OIDC httpOnly session cookie for authentication (server manages token lifecycle)
   return {
-    Authorization: authHeader,
     'X-Parish-Slug': activeParishSlug,
     ...customHeaders,
   };
@@ -53,6 +49,7 @@ export async function fetchBrandKit(): Promise<BrandKit> {
   try {
     const res = await fetch(`${API_BASE}/api/v1/brand-kit`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -91,6 +88,7 @@ export async function fetchAssets(params: {
 
     const res = await fetch(`${API_BASE}/api/v1/assets?${query.toString()}`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -127,6 +125,7 @@ export async function fetchAssetDetail(id: string): Promise<Asset | null> {
   try {
     const res = await fetch(`${API_BASE}/api/v1/assets/${id}`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -142,6 +141,7 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
       method: 'POST',
       headers: getHeaders(),
       body: formData,
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`Upload failed with status ${res.status}`);
     const data = await res.json();
@@ -237,6 +237,7 @@ export async function deleteAsset(id: string): Promise<boolean> {
     const res = await fetch(`${API_BASE}/api/v1/assets/${id}`, {
       method: 'DELETE',
       headers: getHeaders(),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`Delete failed with status ${res.status}`);
     clientAssets = clientAssets.filter((a) => a.id !== id);
@@ -251,6 +252,7 @@ export async function fetchUsageLogs(): Promise<UsageLog[]> {
   try {
     const res = await fetch(`${API_BASE}/api/v1/usage-logs`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -285,6 +287,7 @@ export async function fetchTenants(): Promise<Tenant[]> {
   try {
     const res = await fetch(`${API_BASE}/api/v1/admin/tenants`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -319,6 +322,7 @@ export async function createTenant(data: {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
+    credentials: 'include',
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -337,6 +341,7 @@ export async function fetchPlatformStats(): Promise<{
   try {
     const res = await fetch(`${API_BASE}/api/v1/admin/stats`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -359,6 +364,7 @@ export async function fetchNotificationHooks(): Promise<NotificationHook[]> {
   try {
     const res = await fetch(`${API_BASE}/api/v1/notifications/hooks`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -377,6 +383,7 @@ export async function createNotificationHook(data: {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
+    credentials: 'include',
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -389,6 +396,7 @@ export async function deleteNotificationHook(id: string): Promise<boolean> {
   const res = await fetch(`${API_BASE}/api/v1/notifications/hooks/${id}`, {
     method: 'DELETE',
     headers: getHeaders(),
+    credentials: 'include',
   });
   return res.ok;
 }
@@ -404,6 +412,7 @@ export async function testNotificationHook(
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ event }),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
@@ -413,6 +422,7 @@ export async function fetchNotificationDeliveries(): Promise<NotificationDeliver
   try {
     const res = await fetch(`${API_BASE}/api/v1/notifications/deliveries`, {
       headers: getHeaders({ Accept: 'application/json' }),
+      credentials: 'include',
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
@@ -424,6 +434,7 @@ export async function fetchNotificationDeliveries(): Promise<NotificationDeliver
 export async function fetchPersonalGroups(): Promise<PersonalGroup[]> {
   const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
     headers: getHeaders({ Accept: 'application/json' }),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
@@ -439,6 +450,7 @@ export async function createPersonalGroup(
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ name, description, retentionHours }),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
@@ -448,6 +460,7 @@ export async function publishPersonalAsset(id: string): Promise<Asset> {
   const res = await fetch(`${API_BASE}/api/v1/assets/${id}/publish`, {
     method: 'POST',
     headers: getHeaders(),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
@@ -461,6 +474,7 @@ export async function updatePersonalGroup(
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
@@ -470,6 +484,7 @@ export async function restorePersonalAsset(id: string): Promise<Asset> {
   const res = await fetch(`${API_BASE}/api/v1/assets/${id}/restore`, {
     method: 'POST',
     headers: getHeaders(),
+    credentials: 'include',
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();

@@ -1,9 +1,8 @@
-import { StrictMode } from 'react';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { LoginPage } from './components/LoginPage.js';
 import { OAuthCallback } from './components/OAuthCallback.js';
-import { isAuthenticated } from './auth.js';
 import './styles.css';
 
 const root = document.getElementById('root');
@@ -12,8 +11,34 @@ if (!root) {
   throw new Error('Root element not found');
 }
 
-// Determine which component to render based on current path and auth state
-function getComponent() {
+// Component that checks authentication by calling /api/auth/userinfo
+function AppWrapper() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    // Check session by calling /api/auth/userinfo endpoint
+    async function checkAuth() {
+      try {
+        const response = await fetch('/api/auth/userinfo', {
+          method: 'GET',
+          credentials: 'include',
+        });
+        setIsAuthenticated(response.ok);
+      } catch {
+        setIsAuthenticated(false);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+
+    checkAuth();
+  }, []);
+
+  if (isLoading) {
+    return <div>Ladataan...</div>;
+  }
+
   const path = window.location.pathname;
 
   // OAuth callback handler
@@ -22,7 +47,7 @@ function getComponent() {
   }
 
   // Show login page if not authenticated
-  if (!isAuthenticated()) {
+  if (!isAuthenticated) {
     return <LoginPage />;
   }
 
@@ -32,7 +57,7 @@ function getComponent() {
 
 createRoot(root).render(
   <StrictMode>
-    {getComponent()}
+    <AppWrapper />
   </StrictMode>,
 );
 

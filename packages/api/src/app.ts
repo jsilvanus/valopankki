@@ -1,5 +1,6 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import cookie from '@fastify/cookie';
 import multipart from '@fastify/multipart';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
@@ -17,6 +18,8 @@ import { adminRoutes } from './routes/admin.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { personalRoutes } from './routes/personal.js';
 import { mountMcpHttp } from './mcp/http.js';
+import { registerAuthRoutes } from './routes/auth.js';
+import { createOIDCService } from './services/oidcService.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
@@ -28,6 +31,9 @@ export async function buildApp(): Promise<FastifyInstance> {
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Parish-Slug'],
     credentials: true,
   });
+
+  // 1b. Cookie support for session tokens
+  await app.register(cookie);
 
   // 2. Multipart for media uploads (up to 50MB)
   await app.register(multipart, {
@@ -77,10 +83,16 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Health check
   app.get('/health', async () => ({ status: 'ok', service: 'valopankki-api' }));
 
-  // 4. Dedicated Canva API
+  // 4. Register authentication routes
+  await registerAuthRoutes(app, {
+    oidcService: createOIDCService(),
+    publicUrl: process.env.PUBLIC_URL || 'http://localhost:3000',
+  });
+
+  // 5. Dedicated Canva API
   await app.register(canvaRoutes, { prefix: '/api/canva/v1' });
 
-  // 5. General Core Media Library API
+  // 6. General Core Media Library API
   await app.register(assetRoutes, { prefix: '/api/v1/assets' });
   await app.register(brandKitRoutes, { prefix: '/api/v1/brand-kit' });
   await app.register(collectionRoutes, { prefix: '/api/v1/collections' });
@@ -88,13 +100,13 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
   await app.register(personalRoutes, { prefix: '/api/v1/personal' });
 
-  // 6. Superuser & Tenant Control API
+  // 7. Superuser & Tenant Control API
   await app.register(adminRoutes, { prefix: '/api/v1/admin' });
 
-  // 6. Model Context Protocol (MCP) Streamable HTTP Server
+  // 8. Model Context Protocol (MCP) Streamable HTTP Server
   await mountMcpHttp(app);
 
-  // 7. Static Web Frontend (Vite Single Page Application)
+  // 9. Static Web Frontend (Vite Single Page Application)
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const webDistPath = process.env.WEB_DIST_PATH || resolve(currentDir, '../../web/dist');
 

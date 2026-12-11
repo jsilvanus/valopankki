@@ -7,9 +7,6 @@ export interface AuthToken {
   expiresAt: number;
 }
 
-const STORAGE_KEY_TOKEN = 'valopankki_access_token';
-const STORAGE_KEY_EXPIRES = 'valopankki_token_expires_at';
-
 /**
  * Get the OAuth callback redirect URI
  * This is the full URL path where the OAuth provider will redirect after auth
@@ -24,17 +21,17 @@ export function getOAuthRedirectUri(): string {
  */
 export function getOAuthAuthorizeUrl(clientId?: string): string {
   const baseUrl = window.location.origin;
-  return `${baseUrl}/oauth/authorize`;
+  return `${baseUrl}/api/auth/authorize`;
 }
 
 /**
- * Initiate OIDC login flow by redirecting to /oauth/authorize
+ * Initiate OIDC login flow by redirecting to /api/auth/authorize
  * This endpoint acts as a relay to Tunnus OIDC
  */
-export function initiateOidcLogin(clientId = 'valopankki'): void {
+export async function initiateOidcLogin(clientId = 'valopankki'): Promise<void> {
   // Generate PKCE code challenge
   const codeVerifier = generateCodeVerifier();
-  const codeChallenge = generateCodeChallenge(codeVerifier);
+  const codeChallenge = await generateCodeChallenge(codeVerifier);
 
   // Store code verifier for later exchange
   if (typeof window !== 'undefined' && window.localStorage) {
@@ -45,7 +42,7 @@ export function initiateOidcLogin(clientId = 'valopankki'): void {
   const redirectUri = getOAuthRedirectUri();
   const state = window.localStorage?.getItem('oauth_state') || generateState();
 
-  // Build URL for /oauth/authorize (which relays to Tunnus)
+  // Build URL for /api/auth/authorize (which relays to Tunnus)
   const authUrl = new URL(getOAuthAuthorizeUrl());
   authUrl.searchParams.set('client_id', clientId);
   authUrl.searchParams.set('response_type', 'code');
@@ -61,7 +58,7 @@ export function initiateOidcLogin(clientId = 'valopankki'): void {
 
 /**
  * Handle OAuth callback with authorization code
- * Exchange code for access token and store it
+ * Exchange code for access token and store it in httpOnly cookie (server-side managed)
  */
 export async function handleOAuthCallback(code: string, state: string): Promise<boolean> {
   try {
@@ -71,27 +68,13 @@ export async function handleOAuthCallback(code: string, state: string): Promise<
       return false;
     }
 
-    const codeVerifier = window.localStorage?.getItem('oauth_code_verifier');
-    if (!codeVerifier) {
-      console.error('Code verifier not found');
-      return false;
-    }
-
     const redirectUri = getOAuthRedirectUri();
 
-    // Exchange code for token via /oauth/token
-    const response = await fetch('/oauth/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        code,
-        redirect_uri: redirectUri,
-        code_verifier: codeVerifier,
-        client_id: 'valopankki',
-      }).toString(),
+    // Exchange code for token via /api/auth/callback
+    // The backend sets httpOnly session_token cookie automatically
+    const response = await fetch('/api/auth/callback', {
+      method: 'GET',
+      credentials: 'include',
     });
 
     if (!response.ok) {
@@ -100,21 +83,8 @@ export async function handleOAuthCallback(code: string, state: string): Promise<
       return false;
     }
 
-    const data = await response.json();
-    const accessToken = data.access_token;
-    const expiresIn = data.expires_in || 3600;
-
-    if (!accessToken) {
-      console.error('No access token in response');
-      return false;
-    }
-
-    // Store token and expiration
-    const expiresAt = Date.now() + expiresIn * 1000;
+    // Clean up OAuth temp storage from localStorage
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem(STORAGE_KEY_TOKEN, accessToken);
-      window.localStorage.setItem(STORAGE_KEY_EXPIRES, String(expiresAt));
-      // Clean up OAuth temp storage
       window.localStorage.removeItem('oauth_code_verifier');
       window.localStorage.removeItem('oauth_state');
     }
@@ -127,51 +97,33 @@ export async function handleOAuthCallback(code: string, state: string): Promise<
 }
 
 /**
- * Get stored access token (if still valid)
- */
-export function getAccessToken(): string | null {
-  if (typeof window === 'undefined' || !window.localStorage) {
-    return null;
-  }
-
-  const token = window.localStorage.getItem(STORAGE_KEY_TOKEN);
-  const expiresAt = window.localStorage.getItem(STORAGE_KEY_EXPIRES);
-
-  if (!token || !expiresAt) {
-    return null;
-  }
-
-  // Check if token has expired
-  if (Date.now() > parseInt(expiresAt, 10)) {
-    clearAuthToken();
-    return null;
-  }
-
-  return token;
-}
-
-/**
  * Check if user is authenticated
+ * Checks session by calling /api/auth/userinfo endpoint
  */
-export function isAuthenticated(): boolean {
-  return getAccessToken() !== null;
-}
-
-/**
- * Clear stored auth token
- */
-export function clearAuthToken(): void {
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.removeItem(STORAGE_KEY_TOKEN);
-    window.localStorage.removeItem(STORAGE_KEY_EXPIRES);
+export async function isAuthenticated(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/auth/userinfo', {
+      method: 'GET',
+      credentials: 'include',
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }
 
 /**
- * Logout: clear token and redirect to login
+ * Logout: clear session and redirect to login
  */
-export function logout(): void {
-  clearAuthToken();
+export async function logout(): Promise<void> {
+  try {
+    await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'include',
+    });
+  } catch (error) {
+    console.error('Logout failed:', error);
+  }
   window.location.href = '/';
 }
 

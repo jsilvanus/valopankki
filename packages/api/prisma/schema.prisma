@@ -246,3 +246,25 @@ model NotificationDelivery {
   @@index([orgId, createdAt])
   @@map("notification_deliveries")
 }
+
+model OIDCSession {
+  id              String   @id @default(uuid()) @db.Uuid
+  userSub         String   @unique @map("user_sub")
+  userEmail       String   @map("user_email")
+  userName        String?  @map("user_name")
+  userGroups      String[] @default([]) @map("user_groups")
+  accessToken     String   @map("access_token")
+  refreshToken    String?  @map("refresh_token")
+  tokenExpiresAt  DateTime? @map("token_expires_at")
+  sessionToken    String   @unique @map("session_token")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  lastActivityAt  DateTime @default(now()) @map("last_activity_at")
+  userAgent       String?  @map("user_agent")
+  ipAddress       String?  @map("ip_address")
+
+  @@index([sessionToken])
+  @@index([userSub])
+  @@index([lastActivityAt])
+  @@map("oidc_sessions")
+}
