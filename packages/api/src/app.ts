@@ -112,25 +112,24 @@ export async function buildApp(): Promise<FastifyInstance> {
   const domainPath = process.env.DOMAIN_PATH || '/';
 
   if (existsSync(webDistPath)) {
-    // Middleware to inject base tag if needed for subdirectory deployment
+    // For subdirectory deployments, serve index.html with injected base tag
     if (domainPath && domainPath !== '/') {
-      app.addHook('onSend', async (request, reply, payload) => {
-        // Only intercept index.html (HTML content at root path)
-        const contentType = reply.getHeader('content-type')?.toString() || '';
-        if (contentType.includes('text/html') && request.url === '/') {
-          const html = (payload?.toString() || '');
-          if (html && !html.includes('<base')) {
-            return html.replace(
-              '</head>',
-              `  <base href="${domainPath}" />\n  </head>`
-            );
-          }
+      const fs = require('node:fs');
+      const indexPath = resolve(webDistPath, 'index.html');
+      
+      app.get('/', async (request, reply) => {
+        let html = fs.readFileSync(indexPath, 'utf-8');
+        if (!html.includes('<base')) {
+          html = html.replace(
+            '</head>',
+            `  <base href="${domainPath}" />\n  </head>`
+          );
         }
-        // Return original payload for all other cases
-        return payload;
+        return reply.type('text/html').send(html);
       });
     }
 
+    // Serve static assets and fallback
     await app.register(fastifyStatic, {
       root: webDistPath,
       prefix: '/',
