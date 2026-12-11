@@ -6,6 +6,7 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import fastifyStatic from '@fastify/static';
 import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -114,11 +115,10 @@ export async function buildApp(): Promise<FastifyInstance> {
   if (existsSync(webDistPath)) {
     // For subdirectory deployments, serve index.html with injected base tag
     if (domainPath && domainPath !== '/') {
-      const fs = require('node:fs');
       const indexPath = resolve(webDistPath, 'index.html');
       
       app.get('/', async (request, reply) => {
-        let html = fs.readFileSync(indexPath, 'utf-8');
+        let html = readFileSync(indexPath, 'utf-8');
         if (!html.includes('<base')) {
           html = html.replace(
             '</head>',
