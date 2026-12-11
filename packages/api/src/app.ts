@@ -109,6 +109,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   // 9. Static Web Frontend (Vite Single Page Application)
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const webDistPath = process.env.WEB_DIST_PATH || resolve(currentDir, '../../web/dist');
+  const domainPath = process.env.DOMAIN_PATH || '/';
 
   if (existsSync(webDistPath)) {
     await app.register(fastifyStatic, {
@@ -127,6 +128,19 @@ export async function buildApp(): Promise<FastifyInstance> {
         request.url.startsWith('/.well-known')
       ) {
         return reply.code(404).send({ error: 'Not Found' });
+      }
+      // For SPA, serve index.html with base tag if needed
+      if (domainPath && domainPath !== '/') {
+        const indexPath = resolve(webDistPath, 'index.html');
+        let html = require('node:fs').readFileSync(indexPath, 'utf-8');
+        // Inject base tag if not present
+        if (!html.includes('<base')) {
+          html = html.replace(
+            '</head>',
+            `  <base href="${domainPath}" />\n  </head>`
+          );
+        }
+        return reply.type('text/html').send(html);
       }
       return reply.sendFile('index.html');
     });
