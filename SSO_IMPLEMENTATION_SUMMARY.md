@@ -9,6 +9,7 @@ An SSO login button has been successfully implemented with full OIDC integration
 ## 🔐 Callback & Redirect URLs
 
 ### OAuth Callback URL Structure
+
 ```
 {BASE_URL}/auth/callback
 ```
@@ -16,16 +17,19 @@ An SSO login button has been successfully implemented with full OIDC integration
 ### Examples by Environment
 
 **Local Development:**
+
 ```
 http://localhost:4173/auth/callback
 ```
 
 **Production Example:**
+
 ```
 https://valopankki.riihimaenseurakunta.fi/auth/callback
 ```
 
 **Staging Example:**
+
 ```
 https://valopankki-staging.riihimaenseurakunta.fi/auth/callback
 ```
@@ -54,31 +58,38 @@ BASE_URL=http://localhost:4173              # for local development
 When registering a new OAuth 2.0 client in Tunnus for Valopankki:
 
 ### Basic Settings
+
 - [ ] **Client Name:** `Valopankki`
 - [ ] **Client ID:** `valopankki` (or match your OIDC_CLIENT_ID)
 - [ ] **Client Type:** Public (SPA) - no client secret needed
 
 ### OAuth Configuration
+
 - [ ] **Response Types:** `code` (Authorization Code Flow)
-- [ ] **Grant Types:** 
+- [ ] **Grant Types:**
   - [ ] `authorization_code` (required)
   - [ ] `refresh_token` (optional)
 - [ ] **PKCE:** Required (S256 method)
 - [ ] **Token Endpoint Auth:** `none` (public client)
 
 ### Redirect URIs (Register ALL that apply)
+
 Register these exact URLs:
+
 - [ ] `http://localhost:4173/auth/callback` (local dev)
 - [ ] `https://valopankki-staging.riihimaenseurakunta.fi/auth/callback` (staging)
 - [ ] `https://valopankki.riihimaenseurakunta.fi/auth/callback` (production)
 
 ### OIDC Scopes
+
 Enable these scopes:
+
 - [ ] `openid` (required for OIDC)
 - [ ] `profile` (name, picture, etc.)
 - [ ] `email` (email address)
 
 ### Token Settings
+
 - [ ] **Access Token Lifetime:** `3600` seconds (1 hour)
 - [ ] **Refresh Token Lifetime:** `2592000` seconds (30 days)
 - [ ] **Token Format:** JWT
@@ -87,35 +98,38 @@ Enable these scopes:
 
 ## 🎯 Key Configuration Values for Tunnus
 
-| Parameter | Value | Notes |
-|-----------|-------|-------|
-| **Client ID** | `valopankki` | Used in OIDC_CLIENT_ID |
-| **Authorization Endpoint** | `{OIDC_ISSUER}/auth` | Auto-discovered from OIDC_ISSUER |
-| **Token Endpoint** | `{OIDC_ISSUER}/token` | Auto-discovered from OIDC_ISSUER |
-| **JWKS URI** | `{OIDC_ISSUER}/.well-known/jwks.json` | For token verification |
-| **Redirect URI** | `{BASE_URL}/auth/callback` | Computed from BASE_URL env var |
-| **Scope** | `openid profile email` | Fixed scope string |
-| **Response Type** | `code` | Authorization code flow |
-| **Grant Type** | `authorization_code` | Required for token exchange |
-| **PKCE** | `S256` | Required for security |
+| Parameter                  | Value                                 | Notes                            |
+| -------------------------- | ------------------------------------- | -------------------------------- |
+| **Client ID**              | `valopankki`                          | Used in OIDC_CLIENT_ID           |
+| **Authorization Endpoint** | `{OIDC_ISSUER}/auth`                  | Auto-discovered from OIDC_ISSUER |
+| **Token Endpoint**         | `{OIDC_ISSUER}/token`                 | Auto-discovered from OIDC_ISSUER |
+| **JWKS URI**               | `{OIDC_ISSUER}/.well-known/jwks.json` | For token verification           |
+| **Redirect URI**           | `{BASE_URL}/auth/callback`            | Computed from BASE_URL env var   |
+| **Scope**                  | `openid profile email`                | Fixed scope string               |
+| **Response Type**          | `code`                                | Authorization code flow          |
+| **Grant Type**             | `authorization_code`                  | Required for token exchange      |
+| **PKCE**                   | `S256`                                | Required for security            |
 
 ---
 
 ## 📱 Frontend Components
 
 ### Login Page
+
 - **Path:** `packages/web/src/components/LoginPage.tsx`
 - **Button Text:** "SSO"
 - **Style:** Gradient purple background, responsive
 - **Action:** Initiates PKCE authorization code flow
 
 ### OAuth Callback Handler
+
 - **Path:** `packages/web/src/components/OAuthCallback.tsx`
 - **Route:** `/auth/callback`
 - **Function:** Processes authorization response, exchanges code for token
 - **Result:** Stores token and redirects to main app
 
 ### Logout Button
+
 - **Location:** Top-right of navbar
 - **Icon:** Exit/LogOut icon
 - **Action:** Clears token and returns to login
@@ -226,12 +240,12 @@ Enable these scopes:
 
 The backend provides these OAuth/OIDC endpoints:
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/oauth/authorize` | GET | Relay to Tunnus authorization endpoint |
-| `/oauth/token` | POST | Relay to Tunnus token exchange endpoint |
-| `/.well-known/oauth-authorization-server` | GET | OAuth server metadata |
-| `/.well-known/oauth-protected-resource` | GET | Protected resource metadata |
+| Endpoint                                  | Method | Description                             |
+| ----------------------------------------- | ------ | --------------------------------------- |
+| `/oauth/authorize`                        | GET    | Relay to Tunnus authorization endpoint  |
+| `/oauth/token`                            | POST   | Relay to Tunnus token exchange endpoint |
+| `/.well-known/oauth-authorization-server` | GET    | OAuth server metadata                   |
+| `/.well-known/oauth-protected-resource`   | GET    | Protected resource metadata             |
 
 **Location:** `packages/api/src/mcp/http.ts` (lines 220-280)
 
@@ -242,6 +256,7 @@ The backend provides these OAuth/OIDC endpoints:
 ### Web Frontend (packages/web/src/)
 
 **New Files:**
+
 - `auth.ts` - OIDC utilities (5.8 KB)
   - `initiateOidcLogin()` - Start OIDC flow
   - `handleOAuthCallback()` - Process callback
@@ -258,6 +273,7 @@ The backend provides these OAuth/OIDC endpoints:
 - `components/OAuthCallback.tsx` - Callback handler
 
 **Modified Files:**
+
 - `main.tsx` - Added routing for login/callback
 - `api.ts` - Integrated real OIDC token support
 - `components/Header.tsx` - Added logout button
@@ -276,6 +292,7 @@ The backend provides these OAuth/OIDC endpoints:
 ### Local Testing
 
 1. **Set environment:**
+
    ```bash
    BASE_URL=http://localhost:4173
    OIDC_ISSUER=https://tunnus.riihimaenseurakunta.fi
@@ -283,10 +300,11 @@ The backend provides these OAuth/OIDC endpoints:
    ```
 
 2. **Start services:**
+
    ```bash
    # Terminal 1
    cd packages/web && npm run dev
-   
+
    # Terminal 2
    cd packages/api && npm run dev
    ```
@@ -322,20 +340,20 @@ The backend provides these OAuth/OIDC endpoints:
 
 ## ⚙️ Configuration Summary
 
-| Component | Setting | Value |
-|-----------|---------|-------|
-| **Frontend** | Login Page | `LoginPage.tsx` with SSO button |
-| **Frontend** | Callback Route | `/auth/callback` → `OAuthCallback.tsx` |
-| **Frontend** | Auth Storage | localStorage (token + expiration) |
-| **API** | Authorize Relay | `GET /oauth/authorize` → Tunnus `/auth` |
-| **API** | Token Relay | `POST /oauth/token` → Tunnus `/token` |
-| **Environment** | OIDC_ISSUER | `https://tunnus.riihimaenseurakunta.fi` |
-| **Environment** | OIDC_CLIENT_ID | `valopankki` |
-| **Environment** | BASE_URL | `http://localhost:4173` (dev) or `https://...` (prod) |
-| **Tunnus** | Redirect URI | `{BASE_URL}/auth/callback` |
-| **Tunnus** | Scopes | `openid profile email` |
-| **Tunnus** | Grant Type | `authorization_code` |
-| **Tunnus** | PKCE | Required (S256) |
+| Component       | Setting         | Value                                                 |
+| --------------- | --------------- | ----------------------------------------------------- |
+| **Frontend**    | Login Page      | `LoginPage.tsx` with SSO button                       |
+| **Frontend**    | Callback Route  | `/auth/callback` → `OAuthCallback.tsx`                |
+| **Frontend**    | Auth Storage    | localStorage (token + expiration)                     |
+| **API**         | Authorize Relay | `GET /oauth/authorize` → Tunnus `/auth`               |
+| **API**         | Token Relay     | `POST /oauth/token` → Tunnus `/token`                 |
+| **Environment** | OIDC_ISSUER     | `https://tunnus.riihimaenseurakunta.fi`               |
+| **Environment** | OIDC_CLIENT_ID  | `valopankki`                                          |
+| **Environment** | BASE_URL        | `http://localhost:4173` (dev) or `https://...` (prod) |
+| **Tunnus**      | Redirect URI    | `{BASE_URL}/auth/callback`                            |
+| **Tunnus**      | Scopes          | `openid profile email`                                |
+| **Tunnus**      | Grant Type      | `authorization_code`                                  |
+| **Tunnus**      | PKCE            | Required (S256)                                       |
 
 ---
 

@@ -22,7 +22,9 @@ export const LoginPage: React.FC = () => {
           {/* Login Card */}
           <div className="login-card">
             <h2>Welcome</h2>
-            <p className="login-description">Sign in with your parish account to access the media library</p>
+            <p className="login-description">
+              Sign in with your parish account to access the media library
+            </p>
 
             <button
               type="button"

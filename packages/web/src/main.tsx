@@ -30,9 +30,4 @@ function getComponent() {
   return <App />;
 }
 
-createRoot(root).render(
-  <StrictMode>
-    {getComponent()}
-  </StrictMode>,
-);
-
+createRoot(root).render(<StrictMode>{getComponent()}</StrictMode>);
