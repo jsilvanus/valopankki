@@ -1,6 +1,7 @@
 import React from 'react';
-import { Camera, Sparkles, User as UserIcon } from 'lucide-react';
+import { Camera, Sparkles, User as UserIcon, LogOut } from 'lucide-react';
 import type { ActiveTab, UserProfile } from '../types.js';
+import { logout } from '../auth.js';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -98,6 +99,16 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="user-name">{user.name.split(' ')[0]}</span>
             <span className="user-role-tag">{user.role}</span>
           </div>
+
+          <button
+            type="button"
+            className="btn-logout"
+            onClick={logout}
+            title="Kirjaudu ulos"
+            aria-label="Logout"
+          >
+            <LogOut size={16} />
+          </button>
         </div>
       </div>
     </header>
