@@ -112,6 +112,26 @@ export async function buildApp(): Promise<FastifyInstance> {
   const domainPath = process.env.DOMAIN_PATH || '/';
 
   if (existsSync(webDistPath)) {
+    // Middleware to inject base tag if needed for subdirectory deployment
+    if (domainPath && domainPath !== '/') {
+      app.addHook('onSend', async (request, reply) => {
+        // Only intercept index.html responses
+        if (
+          reply.getHeader('content-type')?.toString().includes('text/html') &&
+          request.url === '/'
+        ) {
+          let html = reply.getPayload();
+          if (typeof html === 'string' && !html.includes('<base')) {
+            html = html.replace(
+              '</head>',
+              `  <base href="${domainPath}" />\n  </head>`
+            );
+            reply.send(html);
+          }
+        }
+      });
+    }
+
     await app.register(fastifyStatic, {
       root: webDistPath,
       prefix: '/',
@@ -128,19 +148,6 @@ export async function buildApp(): Promise<FastifyInstance> {
         request.url.startsWith('/.well-known')
       ) {
         return reply.code(404).send({ error: 'Not Found' });
-      }
-      // For SPA, serve index.html with base tag if needed
-      if (domainPath && domainPath !== '/') {
-        const indexPath = resolve(webDistPath, 'index.html');
-        let html = require('node:fs').readFileSync(indexPath, 'utf-8');
-        // Inject base tag if not present
-        if (!html.includes('<base')) {
-          html = html.replace(
-            '</head>',
-            `  <base href="${domainPath}" />\n  </head>`
-          );
-        }
-        return reply.type('text/html').send(html);
       }
       return reply.sendFile('index.html');
     });
