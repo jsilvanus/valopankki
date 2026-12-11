@@ -124,7 +124,8 @@ export async function buildApp(): Promise<FastifyInstance> {
     if (domainPath && domainPath !== '/') {
       app.addHook('onSend', async (request, reply, payload) => {
         const contentType = reply.getHeader('content-type');
-        if (request.url === '/' && typeof contentType === 'string' && contentType.includes('text/html')) {
+        // Inject base tag for index.html responses (at root or via fallback)
+        if (typeof contentType === 'string' && contentType.includes('text/html')) {
           let html = payload?.toString() || '';
           if (!html.includes('<base')) {
             html = html.replace(
