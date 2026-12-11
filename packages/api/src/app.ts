@@ -113,6 +113,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   const domainPath = process.env.DOMAIN_PATH || '/';
 
   logger.info(`Static files: webDistPath=${webDistPath}, DOMAIN_PATH=${domainPath}`);
+  logger.info(`process.env keys containing DOMAIN: ${Object.keys(process.env).filter(k => k.includes('DOMAIN')).map(k => `${k}=${process.env[k]}`).join(', ')}`);
 
   if (existsSync(webDistPath)) {
     // Serve static assets and fallback
