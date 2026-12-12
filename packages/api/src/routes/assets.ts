@@ -190,7 +190,9 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
             ? Math.floor(retentionHoursRaw)
             : isPersonal
-              ? (groupRetentionHours === undefined ? 72 : groupRetentionHours)
+              ? groupRetentionHours === undefined
+                ? 72
+                : groupRetentionHours
               : null;
 
         let sequenceNumber: string | null = null;
