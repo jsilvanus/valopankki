@@ -432,6 +432,25 @@ export async function fetchNotificationDeliveries(): Promise<NotificationDeliver
   }
 }
 
+export async function syncChurchResources(): Promise<{
+  success: boolean;
+  resourceCount: number | null;
+}> {
+  const res = await fetch(`${API_BASE}/api/v1/collections/resources/sync`, {
+    method: 'POST',
+    headers: getHeaders({ Accept: 'application/json' }),
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${res.status}`);
+  }
+  return {
+    success: data.success === true,
+    resourceCount: typeof data.resourceCount === 'number' ? data.resourceCount : null,
+  };
+}
+
 export async function fetchPersonalGroups(): Promise<PersonalGroup[]> {
   const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
     headers: getHeaders({ Accept: 'application/json' }),
@@ -445,7 +464,7 @@ export async function fetchPersonalGroups(): Promise<PersonalGroup[]> {
 export async function createPersonalGroup(
   name: string,
   description?: string,
-  retentionHours = 72,
+  retentionHours: number | null = 72,
 ): Promise<PersonalGroup> {
   const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
     method: 'POST',
@@ -469,7 +488,7 @@ export async function publishPersonalAsset(id: string): Promise<Asset> {
 
 export async function updatePersonalGroup(
   id: string,
-  data: { name?: string; description?: string; retentionHours?: number },
+  data: { name?: string; description?: string; retentionHours?: number | null },
 ): Promise<PersonalGroup> {
   const res = await fetch(`${API_BASE}/api/v1/personal/groups/${id}`, {
     method: 'PATCH',

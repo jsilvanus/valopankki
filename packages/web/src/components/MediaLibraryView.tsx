@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Asset, Collection, FilterCategory, LibraryViewMode, UserProfile } from '../types.js';
 import {
   Search,
@@ -15,6 +15,7 @@ import {
   Lock,
   Package,
 } from 'lucide-react';
+import { InfoDialog } from './InfoDialog.js';
 
 interface MediaLibraryViewProps {
   assets: Asset[];
@@ -40,10 +41,91 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
 }) => {
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
+  const [filterDialogOpen, setFilterDialogOpen] = useState(false);
   const [collapsedCollections, setCollapsedCollections] = useState<Record<string, boolean>>({});
 
+  useEffect(() => {
+    const timeout = window.setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timeout);
+  }, [searchQuery]);
   // Exclude personal-only assets from public parish library
   const publicAssets = assets.filter((a) => !a.isPersonal);
+  const manuallyGroupedIds = new Set(
+    collections.flatMap((collection) => collection.assetIds || []),
+  );
+  const automaticCollections: Collection[] = [
+    {
+      id: 'auto-logos',
+      name: 'Logot',
+      type: 'brand_kit',
+      description: 'Logot ja viralliset tunnukset.',
+      assetIds: publicAssets
+        .filter(
+          (asset) =>
+            !manuallyGroupedIds.has(asset.id) &&
+            (asset.kind === 'logo' ||
+              asset.format === 'svg' ||
+              asset.tags.some((tag) => /logo|tunnus/i.test(tag))),
+        )
+        .map((asset) => asset.id),
+    },
+    {
+      id: 'auto-pictograms',
+      name: 'Piktogrammit',
+      type: 'symbol',
+      description: 'Animoimattomat piktogrammit ja symbolit.',
+      assetIds: publicAssets
+        .filter(
+          (asset) =>
+            !manuallyGroupedIds.has(asset.id) &&
+            asset.kind === 'symbol' &&
+            !/anim|gif|apng|video/i.test(
+              `${asset.title} ${asset.fileName} ${asset.tags.join(' ')}`,
+            ),
+        )
+        .map((asset) => asset.id),
+    },
+    {
+      id: 'auto-animated-pictograms',
+      name: 'Animoidut piktogrammit',
+      type: 'symbol',
+      description: 'Piktogrammit ja grafiikat, joihin sisältyy animaatio.',
+      assetIds: publicAssets
+        .filter(
+          (asset) =>
+            !manuallyGroupedIds.has(asset.id) &&
+            asset.kind === 'symbol' &&
+            /anim|gif|apng|video/i.test(`${asset.title} ${asset.fileName} ${asset.tags.join(' ')}`),
+        )
+        .map((asset) => asset.id),
+    },
+    {
+      id: 'auto-backgrounds',
+      name: 'Taustat',
+      type: 'graphic',
+      description: 'Taustakuviot ja graafiset taustat.',
+      assetIds: publicAssets
+        .filter(
+          (asset) =>
+            !manuallyGroupedIds.has(asset.id) &&
+            /tausta|background/i.test(`${asset.title} ${asset.fileName} ${asset.tags.join(' ')}`),
+        )
+        .map((asset) => asset.id),
+    },
+    {
+      id: 'auto-photos',
+      name: 'Valokuvat',
+      type: 'curated',
+      description: 'Valokuvat ja toimintaympäristöt.',
+      assetIds: publicAssets
+        .filter((asset) => !manuallyGroupedIds.has(asset.id) && asset.kind === 'photo')
+        .map((asset) => asset.id),
+    },
+  ].filter((collection) => (collection.assetIds?.length ?? 0) > 0);
+  const visibleCollections = [...collections, ...automaticCollections];
 
   // Toggle collapse state
   const toggleCollapse = (collectionId: string) => {
@@ -65,8 +147,8 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
       return false;
     if (activeFilter === 'symbol' && asset.kind !== 'symbol') return false;
 
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
+    if (debouncedSearchQuery.trim()) {
+      const q = debouncedSearchQuery.toLowerCase();
       const matchTitle = asset.title.toLowerCase().includes(q);
       const matchDesc = asset.description?.toLowerCase().includes(q) ?? false;
       const matchTags = asset.tags.some((t) => t.toLowerCase().includes(q));
@@ -78,7 +160,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   };
 
   // Group assets by collection
-  const collectionGroups = collections.map((col) => {
+  const collectionGroups = visibleCollections.map((col) => {
     const colAssets = publicAssets.filter(
       (a) => col.assetIds?.includes(a.id) || a.tags.includes(col.id),
     );
@@ -97,7 +179,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   });
 
   // Assets not bound to explicit collections (or freshly imported)
-  const allGroupedIds = new Set(collections.flatMap((c) => c.assetIds || []));
+  const allGroupedIds = new Set(visibleCollections.flatMap((c) => c.assetIds || []));
   const generalAssets = publicAssets.filter((a) => !allGroupedIds.has(a.id)).filter(filterAsset);
 
   return (
@@ -105,11 +187,13 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
       {/* Top Header Row with Export and View Toggle */}
       <div className="section-header-row">
         <div>
-          <h2>Seurakunnan mediakirjasto</h2>
-          <p>
-            Kokoelmat ovat seurakunnan sisäisesti työntekijöiden ja Canvan käytettävissä. Jokaisella
-            kokoelmalla on vastuuomistaja, jolla on muokkausoikeudet.
-          </p>
+          <div className="section-heading-with-info">
+            <h2>Seurakunnan mediakirjasto</h2>
+            <InfoDialog label="Tietoa mediakirjastosta">
+              Kokoelmat ovat seurakunnan sisäisesti työntekijöiden ja Canvan käytettävissä.
+              Jokaisella kokoelmalla on vastuuomistaja, jolla on muokkausoikeudet.
+            </InfoDialog>
+          </div>
         </div>
 
         <div className="header-action-pills">
@@ -123,7 +207,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
             title="Vie koko kirjasto .valo-pakettina manifestin kanssa"
           >
             <Package size={15} />
-            <span>Vie .valo-paketti</span>
+            <span className="desktop-label">.valo</span>
           </button>
 
           {/* View mode toggle */}
@@ -152,58 +236,12 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
 
       {/* Filter and search bar */}
       <div className="library-controls">
-        <div className="filter-chips-row">
-          <span className="filter-label">
-            <Filter size={14} /> Suodata:
-          </span>
-
-          <button
-            type="button"
-            className={`chip-button ${activeFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('all')}
-          >
-            Kaikki ({publicAssets.length})
-          </button>
-
-          <button
-            type="button"
-            className={`chip-button ${activeFilter === 'svg' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('svg')}
-          >
-            Vektorit (SVG)
-          </button>
-
-          <button
-            type="button"
-            className={`chip-button ${activeFilter === 'png' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('png')}
-          >
-            Läpinäkyvät (PNG)
-          </button>
-
-          <button
-            type="button"
-            className={`chip-button ${activeFilter === 'photo' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('photo')}
-          >
-            Valokuvat (JPEG/WebP)
-          </button>
-
-          <button
-            type="button"
-            className={`chip-button ${activeFilter === 'symbol' ? 'active' : ''}`}
-            onClick={() => setActiveFilter('symbol')}
-          >
-            Symbolit &amp; Ikonit
-          </button>
-        </div>
-
         <div className="search-bar-row">
           <div className="search-input-wrap">
             <Search size={18} className="search-icon-pos" />
             <input
               type="text"
-              placeholder="Hae asetteja otsikolla, kuvaajalla, tagilla tai kuvauksella..."
+              placeholder="Hae aineistoa otsikolla, kuvaajalla, tagilla tai kuvauksella..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="search-input"
@@ -212,15 +250,89 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
               <button
                 type="button"
                 className="search-clear-btn"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setDebouncedSearchQuery('');
+                }}
                 title="Tyhjennä haku"
+                aria-label="Tyhjennä haku"
               >
                 <X size={16} />
               </button>
             )}
           </div>
+          <button
+            type="button"
+            className="filter-dialog-trigger"
+            onClick={() => setFilterDialogOpen(true)}
+            title="Valitse suodattimet"
+            aria-label="Valitse suodattimet"
+          >
+            <Filter size={18} />
+            {activeFilter !== 'all' && <span className="filter-active-dot" />}
+          </button>
         </div>
       </div>
+
+      {filterDialogOpen && (
+        <div
+          className="info-dialog-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setFilterDialogOpen(false);
+          }}
+        >
+          <div className="info-dialog filter-dialog" role="dialog" aria-modal="true">
+            <div className="info-dialog-header">
+              <h3>Suodattimet</h3>
+              <button
+                type="button"
+                className="info-dialog-close"
+                aria-label="Sulje suodattimet"
+                onClick={() => setFilterDialogOpen(false)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="filter-dialog-options">
+              {(
+                [
+                  ['all', `Kaikki (${publicAssets.length})`],
+                  ['svg', 'Vektorit (SVG)'],
+                  ['png', 'Läpinäkyvät (PNG)'],
+                  ['photo', 'Valokuvat (JPEG/WebP)'],
+                  ['symbol', 'Symbolit ja ikonit'],
+                ] as [FilterCategory, string][]
+              ).map(([filter, label]) => (
+                <button
+                  type="button"
+                  key={filter}
+                  className={`filter-dialog-option ${activeFilter === filter ? 'active' : ''}`}
+                  onClick={() => setActiveFilter(filter)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="filter-dialog-footer">
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => setActiveFilter('all')}
+              >
+                Tyhjennä
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setFilterDialogOpen(false)}
+              >
+                Näytä
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Collections Sections */}
       <div className="collections-container">
@@ -242,7 +354,17 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                   </span>
                   <Folder size={20} className="collection-icon" />
                   <div className="collection-meta">
-                    <h3 className="collection-name">{collection.name}</h3>
+                    <div className="collection-name-row">
+                      <h3 className="collection-name">{collection.name}</h3>
+                      {collection.description && (
+                        <InfoDialog
+                          label={`${collection.name}: kuvaus`}
+                          className="collection-info-trigger"
+                        >
+                          {collection.description}
+                        </InfoDialog>
+                      )}
+                    </div>
                     <div className="collection-submeta">
                       <span>{colAssets.length} kohdetta</span>
                       <span>•</span>
@@ -263,7 +385,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                     title={`Vie kokoelma "${collection.name}" .valo-pakettina`}
                   >
                     <Download size={14} />
-                    <span>Lataa .valo</span>
+                    <span className="desktop-label">Lataa .valo</span>
                   </button>
 
                   {canEdit ? (
@@ -433,9 +555,10 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                   type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => onExportValoBundle(generalAssets, 'Riihimäki — Tuodut aineistot')}
+                  title="Vie tuodut aineistot .valo-pakettina"
                 >
                   <Download size={14} />
-                  <span>Lataa .valo</span>
+                  <span className="desktop-label">Lataa .valo</span>
                 </button>
               </div>
             </div>

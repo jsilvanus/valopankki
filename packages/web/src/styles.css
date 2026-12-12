@@ -688,6 +688,64 @@ a {
   color: var(--color-text-primary);
 }
 
+.filter-dialog-trigger {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-navy);
+  cursor: pointer;
+}
+
+.filter-active-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-gold);
+  border: 1px solid var(--color-surface);
+}
+
+.filter-dialog-options {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+}
+
+.filter-dialog-option {
+  width: 100%;
+  min-height: 42px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-dialog-option.active {
+  border-color: var(--color-navy);
+  background: var(--color-navy);
+  color: #ffffff;
+}
+
+.filter-dialog-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 1rem;
+  border-top: 1px solid var(--color-border);
+}
+
 /* Media Card Grid */
 .media-grid {
   display: grid;
@@ -1724,6 +1782,15 @@ a {
   padding-bottom: 5rem;
 }
 
+.retention-custom-input {
+  width: 5.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  padding: 0.25rem 0.35rem;
+}
+
 .omat-controls-card {
   display: flex;
   align-items: center;
@@ -2511,9 +2578,278 @@ a {
   display: none;
 }
 
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 768px) {
+  .main-content {
+    width: 100%;
+    max-width: 100%;
+    padding: 0.75rem 0.75rem 5rem;
+  }
+
+  .omat-workspace {
+    gap: 0.75rem;
+  }
+
+  .omat-controls-card {
+    padding: 0.5rem;
+    gap: 0.5rem;
+  }
+
+  .groups-scroll-list {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  .view-mode-toggles {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .view-mode-btn {
+    flex-shrink: 0;
+  }
+
+  .omat-info-banner {
+    padding: 0.65rem 0.75rem;
+  }
+
+  .imagehost-compact-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+
+  .imagehost-thumb-card {
+    min-width: 0;
+  }
+
+  .thumb-caption {
+    padding: 0.35rem;
+  }
+
+  .thumb-title {
+    font-size: 0.72rem;
+  }
+
+  .quick-publish-btn {
+    width: 100%;
+    justify-content: center;
+    padding: 0.25rem;
+  }
+
+  .quick-publish-btn span {
+    display: none;
+  }
+
+  .assets-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .asset-card-body {
+    padding: 0.65rem;
+  }
+
+  .capture-bar-floating {
+    width: calc(100% - 1rem);
+  }
+
+  .capture-bar-pill {
+    max-width: 390px;
+  }
+
+  .capture-bar-btn .btn-text {
+    display: none;
+  }
+
+  .group-selector-dropdown {
+    min-width: 0;
+    max-width: 150px;
+  }
+
+  .group-selector-dropdown select {
+    min-width: 0;
+    width: 92px;
+    text-overflow: ellipsis;
+  }
+
+  .collection-header-row {
+    align-items: flex-start;
+    padding: 0.75rem;
+  }
+
+  .collection-title-wrap {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .collection-meta {
+    min-width: 0;
+  }
+
+  .collection-name {
+    max-width: 180px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .collection-submeta {
+    flex-wrap: wrap;
+  }
+
+  .collection-actions {
+    flex: 0 0 auto;
+  }
+
+  .retention-selector {
+    width: 100%;
+  }
+
+  .retention-selector select {
+    width: 132px;
+  }
+}
+
 /* ========================================================
    Collapsible Collections & .valo Export Styles
    ======================================================== */
+.section-heading-with-info,
+.collection-name-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.info-dialog-trigger,
+.collection-info-trigger {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-navy);
+  cursor: pointer;
+}
+
+.info-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.info-dialog {
+  width: min(420px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--color-border);
+}
+
+.info-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.info-dialog-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.info-dialog-close {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.info-dialog-body {
+  padding: 1rem;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
+.omat-info-banner,
+.omat-group-description {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.omat-info-banner {
+  justify-content: flex-start;
+}
+
+.omat-group-description {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
+.capture-gallery-thumbnail {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  flex: 0 0 34px;
+}
+
+.collection-actions .btn,
+.header-action-pills > .btn {
+  min-width: 32px;
+  justify-content: center;
+}
+
+.retention-selector {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.retention-selector select {
+  max-width: 150px;
+  min-width: 0;
+}
+
+.collection-actions .desktop-label,
+.header-action-pills > .btn .desktop-label {
+  display: none;
+}
+
+.collection-actions .btn,
+.header-action-pills > .btn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+}
+
 .library-workspace {
   display: flex;
   flex-direction: column;

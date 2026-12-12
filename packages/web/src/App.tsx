@@ -268,7 +268,7 @@ export function App() {
     showToast(`Kuva "${asset.title}" palautettu!`);
   };
 
-  const handleUpdateGroupRetention = async (groupId: string, retentionHours: number) => {
+  const handleUpdateGroupRetention = async (groupId: string, retentionHours: number | null) => {
     try {
       const updated = await updatePersonalGroup(groupId, { retentionHours });
       setPersonalGroups((prev) => prev.map((g) => (g.id === groupId ? updated : g)));
@@ -277,7 +277,11 @@ export function App() {
         prev.map((g) => (g.id === groupId ? { ...g, retentionHours } : g)),
       );
     }
-    showToast(`Kansion säilytysaika päivitetty: ${retentionHours} h`);
+    showToast(
+      retentionHours === null
+        ? 'Kansio asetettu säilymään toistaiseksi'
+        : `Kansion säilytysaika päivitetty: ${retentionHours} h`,
+    );
   };
 
   const counts = {
@@ -316,8 +320,17 @@ export function App() {
             onCreateGroup={async () => {
               const name = prompt('Anna uuden kansion nimi:');
               if (name && name.trim()) {
+                const retentionInput = prompt(
+                  'Säilytysaika tunteina (esim. 48). Jätä tyhjäksi, jos kuva säilyy toistaiseksi:',
+                );
+                const retentionHours =
+                  retentionInput === null || retentionInput.trim() === ''
+                    ? null
+                    : Number.isFinite(Number(retentionInput)) && Number(retentionInput) > 0
+                      ? Math.min(8760, Math.floor(Number(retentionInput)))
+                      : 72;
                 try {
-                  const newGrp = await createPersonalGroup(name.trim());
+                  const newGrp = await createPersonalGroup(name.trim(), undefined, retentionHours);
                   setPersonalGroups((prev) => [...prev, newGrp]);
                   setActiveGroupId(newGrp.id);
                   showToast(`Kansio "${newGrp.name}" luotu!`);
@@ -398,6 +411,7 @@ export function App() {
       {/* Persistent Mobile & Desktop Floating CaptureBar (ImageHost-style) */}
       <CaptureBar
         groups={personalGroups}
+        assets={assets}
         activeGroupId={activeGroupId}
         onSelectGroup={setActiveGroupId}
         onFilesSelected={handleFilesFromCaptureBar}

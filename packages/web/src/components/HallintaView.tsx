@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import type { UserProfile } from '../types.js';
 import { TenantManagementView as OriginalTenantManagement } from './TenantManagementView.js';
 import { ShieldCheck, Building2, Users, CloudDownload, CheckCircle2 } from 'lucide-react';
+import { syncChurchResources } from '../api.js';
 
 interface HallintaViewProps {
   user: UserProfile;
@@ -17,12 +18,22 @@ export const HallintaView: React.FC<HallintaViewProps> = ({ user, onTenantChange
   const handleSyncOfficialAssets = async () => {
     setSyncingOfficial(true);
     setSyncSuccess(false);
-    setTimeout(() => {
+    try {
+      const result = await syncChurchResources();
       setSyncingOfficial(false);
       setSyncSuccess(true);
-      showToast('Kirkon viralliset aineistot ja piktogrammit synkronoitu onnistuneesti!');
+      showToast(
+        result.resourceCount === null
+          ? 'ResourceSpace-yhteys toimii!'
+          : `ResourceSpace-yhteys toimii — ${result.resourceCount} aineistoa saatavilla.`,
+      );
       setTimeout(() => setSyncSuccess(false), 4000);
-    }, 1800);
+    } catch (error) {
+      setSyncingOfficial(false);
+      showToast(
+        error instanceof Error ? error.message : 'ResourceSpace-yhteyttä ei saatu avattua.',
+      );
+    }
   };
 
   return (
