@@ -24,7 +24,9 @@ RUN pnpm --filter @valopankki/api exec -- npx prisma generate
 ARG VITE_BASE_URL=/
 ENV VITE_BASE_URL=${VITE_BASE_URL}
 
-# Build frontend and backend
+# Build all packages
+RUN pnpm --filter @valopankki/shared build
+RUN pnpm --filter @valopankki/worker build
 RUN pnpm --filter @valopankki/web build
 RUN pnpm --filter @valopankki/api build
 
