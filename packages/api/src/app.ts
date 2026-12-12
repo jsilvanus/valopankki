@@ -84,25 +84,30 @@ export async function buildApp(): Promise<FastifyInstance> {
   // Health check
   app.get('/health', async () => ({ status: 'ok', service: 'valopankki-api' }));
 
-  // 4. Register authentication routes
+  // 4. Build domain-aware paths
+  const domainPath = process.env.DOMAIN_PATH || '/';
+  const apiPrefix = domainPath === '/' ? '' : domainPath;
+
+  // 4a. Register authentication routes
   await registerAuthRoutes(app, {
     oidcService: createOIDCService(),
     publicUrl: process.env.PUBLIC_URL || 'http://localhost:3000',
+    domainPath: apiPrefix,
   });
 
   // 5. Dedicated Canva API
-  await app.register(canvaRoutes, { prefix: '/api/canva/v1' });
+  await app.register(canvaRoutes, { prefix: `${apiPrefix}/api/canva/v1` });
 
   // 6. General Core Media Library API
-  await app.register(assetRoutes, { prefix: '/api/v1/assets' });
-  await app.register(brandKitRoutes, { prefix: '/api/v1/brand-kit' });
-  await app.register(collectionRoutes, { prefix: '/api/v1/collections' });
-  await app.register(usageRoutes, { prefix: '/api/v1/usage-logs' });
-  await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
-  await app.register(personalRoutes, { prefix: '/api/v1/personal' });
+  await app.register(assetRoutes, { prefix: `${apiPrefix}/api/v1/assets` });
+  await app.register(brandKitRoutes, { prefix: `${apiPrefix}/api/v1/brand-kit` });
+  await app.register(collectionRoutes, { prefix: `${apiPrefix}/api/v1/collections` });
+  await app.register(usageRoutes, { prefix: `${apiPrefix}/api/v1/usage-logs` });
+  await app.register(notificationRoutes, { prefix: `${apiPrefix}/api/v1/notifications` });
+  await app.register(personalRoutes, { prefix: `${apiPrefix}/api/v1/personal` });
 
   // 7. Superuser & Tenant Control API
-  await app.register(adminRoutes, { prefix: '/api/v1/admin' });
+  await app.register(adminRoutes, { prefix: `${apiPrefix}/api/v1/admin` });
 
   // 8. Model Context Protocol (MCP) Streamable HTTP Server
   await mountMcpHttp(app);
@@ -110,7 +115,6 @@ export async function buildApp(): Promise<FastifyInstance> {
   // 9. Static Web Frontend (Vite Single Page Application)
   const currentDir = dirname(fileURLToPath(import.meta.url));
   const webDistPath = process.env.WEB_DIST_PATH || resolve(currentDir, '../../web/dist');
-  const domainPath = process.env.DOMAIN_PATH || '/';
 
   if (existsSync(webDistPath)) {
     // Serve static assets and fallback

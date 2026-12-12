@@ -7,30 +7,24 @@ RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists
 
 RUN corepack enable && corepack prepare pnpm@latest --activate
 
-# Copy root manifest and workspace configuration
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-COPY packages/shared/package.json ./packages/shared/
-COPY packages/worker/package.json ./packages/worker/
-COPY packages/api/package.json ./packages/api/
-COPY packages/web/package.json ./packages/web/
-
-# Install dependencies
-RUN pnpm install --frozen-lockfile
-
-# Copy source code and Prisma schema
+# Copy ALL workspace files first (manifests and source)
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
 COPY packages/shared ./packages/shared
 COPY packages/worker ./packages/worker
 COPY packages/api ./packages/api
 COPY packages/web ./packages/web
-COPY tsconfig.json ./
 
-# Generate Prisma Client and compile all workspace packages
-RUN pnpm --filter @valopankki/api db:generate
+# Install dependencies
+RUN pnpm install --frozen-lockfile
+
+# Generate Prisma Client (needed before build)
+RUN pnpm --filter @valopankki/api exec -- npx prisma generate
 
 # Build with optional base URL for subdirectory deployments (e.g., /valopankki/)
 ARG VITE_BASE_URL=/
 ENV VITE_BASE_URL=${VITE_BASE_URL}
-RUN pnpm -r build
+# Only build the API (web is pre-built)
+RUN pnpm --filter @valopankki/api build
 
 # Stage 2: Production runner
 FROM node:22-bookworm-slim AS runner

@@ -7,19 +7,20 @@ import type { OIDCService } from '../services/oidcService.js';
 export interface AuthRouteOptions {
   oidcService: OIDCService;
   publicUrl: string;
+  domainPath?: string;
 }
 
 export async function registerAuthRoutes(
   app: FastifyInstance,
   options: AuthRouteOptions,
 ): Promise<void> {
-  const { oidcService, publicUrl } = options;
+  const { oidcService, publicUrl, domainPath = '' } = options;
 
   /**
    * POST /api/auth/authorize
    * Start OAuth 2.0 flow by redirecting to Tunnus authorization endpoint
    */
-  app.post<{ Body: { redirectUri?: string } }>('/api/auth/authorize', async (request, reply) => {
+  app.post<{ Body: { redirectUri?: string } }>(`${domainPath}/api/auth/authorize`, async (request, reply) => {
     const redirectUri = request.body?.redirectUri;
 
     // Generate PKCE challenge
@@ -58,7 +59,7 @@ export async function registerAuthRoutes(
    * OAuth callback handler - exchanges authorization code for token
    */
   app.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
-    '/api/auth/callback',
+    `${domainPath}/api/auth/callback`,
     async (request, reply) => {
       const { code, state, error } = request.query;
 
@@ -181,7 +182,7 @@ export async function registerAuthRoutes(
    * GET /api/auth/userinfo
    * Return current authenticated user info
    */
-  app.get('/api/auth/userinfo', async (request, reply) => {
+  app.get(`${domainPath}/api/auth/userinfo`, async (request, reply) => {
     const sessionToken = request.cookies.session_token;
 
     if (!sessionToken) {
@@ -235,7 +236,7 @@ export async function registerAuthRoutes(
    * POST /api/auth/logout
    * Clear session and log out user
    */
-  app.post('/api/auth/logout', async (request, reply) => {
+  app.post(`${domainPath}/api/auth/logout`, async (request, reply) => {
     const sessionToken = request.cookies.session_token;
 
     if (sessionToken) {
@@ -256,12 +257,12 @@ export async function registerAuthRoutes(
    * GET /.well-known/openid-configuration
    * RFC 8414 OpenID Connect Discovery endpoint
    */
-  app.get('/.well-known/openid-configuration', async (request, reply) => {
+  app.get(`${domainPath}/.well-known/openid-configuration`, async (request, reply) => {
     return {
       issuer: publicUrl,
-      authorization_endpoint: `${publicUrl}/api/auth/authorize`,
-      token_endpoint: `${publicUrl}/api/auth/token`,
-      userinfo_endpoint: `${publicUrl}/api/auth/userinfo`,
+      authorization_endpoint: `${publicUrl}${domainPath}/api/auth/authorize`,
+      token_endpoint: `${publicUrl}${domainPath}/api/auth/token`,
+      userinfo_endpoint: `${publicUrl}${domainPath}/api/auth/userinfo`,
       scopes_supported: ['openid', 'email', 'profile'],
       grant_types_supported: ['authorization_code'],
       response_types_supported: ['code'],
