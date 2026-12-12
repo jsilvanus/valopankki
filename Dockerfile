@@ -23,7 +23,9 @@ RUN pnpm --filter @valopankki/api exec -- npx prisma generate
 # Build with optional base URL for subdirectory deployments (e.g., /valopankki/)
 ARG VITE_BASE_URL=/
 ENV VITE_BASE_URL=${VITE_BASE_URL}
-# Only build the API (web is pre-built)
+
+# Build frontend and backend
+RUN pnpm --filter @valopankki/web build
 RUN pnpm --filter @valopankki/api build
 
 # Stage 2: Production runner
