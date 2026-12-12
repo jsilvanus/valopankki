@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Upload, Trash2, Share2, Camera, Folder, Clock, RotateCcw } from 'lucide-react';
 import type { Asset, PersonalGroup, LibraryViewMode } from '../types.js';
+import { InfoDialog } from './InfoDialog.js';
 
 interface OmatViewProps {
   groups: PersonalGroup[];
@@ -11,7 +12,7 @@ interface OmatViewProps {
   onToggleViewMode: (mode: LibraryViewMode) => void;
   showDeleted: boolean;
   onToggleShowDeleted: (show: boolean) => void;
-  onUpdateGroupRetention: (groupId: string, retentionHours: number) => void;
+  onUpdateGroupRetention: (groupId: string, retentionHours: number | null) => void;
   onRestoreAsset: (asset: Asset) => void;
   onSelectAsset: (asset: Asset) => void;
   onPublishToLibrary: (asset: Asset) => void;
@@ -37,7 +38,21 @@ export const OmatView: React.FC<OmatViewProps> = ({
   onCreateGroup,
   onOpenUpload,
 }) => {
+  const [customRetentionHours, setCustomRetentionHours] = useState('');
+  const [isCustomRetentionEditing, setIsCustomRetentionEditing] = useState(false);
   const activeGroup = groups.find((g) => g.id === activeGroupId) || groups[0];
+  useEffect(() => {
+    setIsCustomRetentionEditing(false);
+    const isPreset =
+      activeGroup?.retentionHours === null ||
+      activeGroup?.retentionHours === 24 ||
+      activeGroup?.retentionHours === 72 ||
+      activeGroup?.retentionHours === 168 ||
+      activeGroup?.retentionHours === 720;
+    setCustomRetentionHours(
+      activeGroup?.retentionHours != null && !isPreset ? String(activeGroup.retentionHours) : '',
+    );
+  }, [activeGroup?.id, activeGroup?.retentionHours]);
   const groupAssets = assets.filter(
     (a) =>
       a.isPersonal &&
@@ -78,16 +93,31 @@ export const OmatView: React.FC<OmatViewProps> = ({
 
         <div className="view-mode-toggles">
           {activeGroup && (
-            <label
-              className="view-mode-btn"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
-              title="Kansion oletussäilytysaika"
-            >
+            <label className="view-mode-btn retention-selector" title="Kansion oletussäilytysaika">
               <Clock size={14} />
               <select
                 aria-label="Kansion säilytysaika"
-                value={activeGroup.retentionHours}
-                onChange={(e) => onUpdateGroupRetention(activeGroup.id, Number(e.target.value))}
+                value={
+                  activeGroup.retentionHours === null
+                    ? 'indefinite'
+                    : [24, 72, 168, 720].includes(activeGroup.retentionHours)
+                      ? String(activeGroup.retentionHours)
+                      : 'custom'
+                }
+                onChange={(e) => {
+                  if (e.target.value === 'indefinite') {
+                    onUpdateGroupRetention(activeGroup.id, null);
+                  } else if (e.target.value !== 'custom') {
+                    onUpdateGroupRetention(activeGroup.id, Number(e.target.value));
+                  } else {
+                    setIsCustomRetentionEditing(true);
+                    setCustomRetentionHours(
+                      activeGroup.retentionHours != null
+                        ? String(activeGroup.retentionHours)
+                        : '72',
+                    );
+                  }
+                }}
                 style={{
                   background: 'transparent',
                   border: 'none',
@@ -95,11 +125,32 @@ export const OmatView: React.FC<OmatViewProps> = ({
                   font: 'inherit',
                 }}
               >
+                <option value="indefinite">Toistaiseksi</option>
                 <option value={24}>24 h</option>
                 <option value={72}>72 h (3 pv)</option>
                 <option value={168}>168 h (7 pv)</option>
                 <option value={720}>720 h (30 pv)</option>
+                <option value="custom">Mukautettu…</option>
               </select>
+              {(isCustomRetentionEditing ||
+                (activeGroup.retentionHours !== null &&
+                  ![24, 72, 168, 720].includes(activeGroup.retentionHours))) && (
+                <input
+                  className="retention-custom-input"
+                  type="number"
+                  min={1}
+                  max={8760}
+                  value={customRetentionHours}
+                  aria-label="Mukautettu säilytysaika tunneissa"
+                  onChange={(e) => setCustomRetentionHours(e.target.value)}
+                  onBlur={() => {
+                    const hours = Number(customRetentionHours);
+                    if (Number.isFinite(hours) && hours > 0) {
+                      onUpdateGroupRetention(activeGroup.id, Math.min(8760, Math.floor(hours)));
+                    }
+                  }}
+                />
+              )}
             </label>
           )}
           <button
@@ -130,12 +181,19 @@ export const OmatView: React.FC<OmatViewProps> = ({
       </section>
 
       {/* Info notice about publishing to church library */}
+      {activeGroup?.description && (
+        <div className="omat-group-description">
+          <span>Kansion kuvaus</span>
+          <InfoDialog label={`${activeGroup.name}: kuvaus`}>{activeGroup.description}</InfoDialog>
+        </div>
+      )}
       <div className="omat-info-banner">
-        <span>
-          📸 <strong>Omat kuvat ja pikakuvat:</strong> Täällä olevat kuvat ovat vain omassa
-          käytössäsi. Voit siirtää minkä tahansa kuvan seurakunnan yhteiseen Mediakirjastoon yhdellä
-          klikillä — kuvaajan nimi ja kameratiedot säilyvät metatiedoissa!
-        </span>
+        <strong>Omat kuvat ja pikakuvat</strong>
+        <InfoDialog label="Tietoa omista kuvista">
+          Täällä olevat kuvat ovat vain omassa käytössäsi. Voit siirtää minkä tahansa kuvan
+          seurakunnan yhteiseen Mediakirjastoon yhdellä klikillä — kuvaajan nimi ja kameratiedot
+          säilyvät metatiedoissa.
+        </InfoDialog>
       </div>
 
       {/* Photos Listing */}

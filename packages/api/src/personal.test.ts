@@ -66,6 +66,25 @@ describe('Personal Groups & Omat Capture Workspace', () => {
     });
     expect(listBRes.statusCode).toBe(200);
     expect(listBRes.json().items.some((g: { id: string }) => g.id === createdGroupId)).toBe(false);
+
+    // An indefinite retention is represented explicitly as null.
+    const indefiniteRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/personal/groups/${createdGroupId}`,
+      headers: { authorization: USER_A_AUTH },
+      payload: { retentionHours: null },
+    });
+    expect(indefiniteRes.statusCode).toBe(200);
+    expect(indefiniteRes.json().retentionHours).toBeNull();
+
+    const restoredRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/personal/groups/${createdGroupId}`,
+      headers: { authorization: USER_A_AUTH },
+      payload: { retentionHours: 48 },
+    });
+    expect(restoredRes.statusCode).toBe(200);
+    expect(restoredRes.json().retentionHours).toBe(48);
   });
 
   it('uploads a personal capture, hides it from shared library/Canva, and publishes it', async () => {

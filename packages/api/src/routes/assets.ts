@@ -175,7 +175,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       const createdAsset = await withTenant(auth.orgId, async (tx) => {
         let validGroupId: string | null = null;
-        let groupRetentionHours: number | null = null;
+        let groupRetentionHours: number | null | undefined;
         if (isPersonal && requestedGroupId) {
           const group = await tx.personalGroup.findFirst({
             where: { id: requestedGroupId, userId: auth.userId },
@@ -190,7 +190,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
             ? Math.floor(retentionHoursRaw)
             : isPersonal
-              ? (groupRetentionHours ?? 72)
+              ? (groupRetentionHours === undefined ? 72 : groupRetentionHours)
               : null;
 
         let sequenceNumber: string | null = null;

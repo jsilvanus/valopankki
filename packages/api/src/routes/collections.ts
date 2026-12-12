@@ -3,6 +3,78 @@ import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
 
 export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
+  const resourceSpaceUrl = process.env.RESOURCESPACE_URL?.trim();
+
+  app.get(
+    '/resources/status',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description: 'Report whether the church ResourceSpace integration is configured',
+        tags: ['Collections'],
+      },
+    },
+    async () => ({
+      configured: Boolean(resourceSpaceUrl),
+      provider: 'ResourceSpace',
+    }),
+  );
+
+  app.post(
+    '/resources/sync',
+    {
+      preHandler: [requireAuth('all', 'editor')],
+      schema: {
+        description: 'Check and fetch official church assets from the configured ResourceSpace',
+        tags: ['Collections'],
+      },
+    },
+    async (_request, reply) => {
+      if (!resourceSpaceUrl) {
+        return reply.status(503).send({
+          error: 'ResourceSpace is not configured',
+          code: 'RESOURCESPACE_NOT_CONFIGURED',
+        });
+      }
+
+      const apiUser = process.env.RESOURCESPACE_API_USER?.trim();
+      const apiKey = process.env.RESOURCESPACE_API_KEY?.trim();
+      const endpoint = new URL('/api/search.php', resourceSpaceUrl);
+      endpoint.searchParams.set('search', '');
+      endpoint.searchParams.set('archive', '0');
+      endpoint.searchParams.set('per_page', '100');
+      endpoint.searchParams.set('get_data', 'true');
+      if (apiUser) endpoint.searchParams.set('user', apiUser);
+      if (apiKey) endpoint.searchParams.set('private_key', apiKey);
+
+      try {
+        const response = await fetch(endpoint, {
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!response.ok) {
+          return reply.status(502).send({
+            error: `ResourceSpace returned HTTP ${response.status}`,
+            code: 'RESOURCESPACE_FETCH_FAILED',
+          });
+        }
+
+        const payload: unknown = await response.json().catch(() => null);
+        const count = Array.isArray(payload) ? payload.length : null;
+        return {
+          success: true,
+          provider: 'ResourceSpace',
+          resourceCount: count,
+        };
+      } catch (error) {
+        return reply.status(502).send({
+          error: error instanceof Error ? error.message : 'ResourceSpace fetch failed',
+          code: 'RESOURCESPACE_FETCH_FAILED',
+        });
+      }
+    },
+  );
+
   // GET collections
   app.get(
     '/',

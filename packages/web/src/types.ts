@@ -96,7 +96,7 @@ export interface PersonalGroup {
   id: string;
   name: string;
   description?: string | null;
-  retentionHours: number;
+  retentionHours: number | null;
   itemCount?: number;
   createdAt: string;
 }

@@ -59,7 +59,7 @@ export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       const body = (request.body || {}) as {
         name?: string;
         description?: string;
-        retentionHours?: number;
+        retentionHours?: number | null;
       };
 
       const name = body.name?.trim();
@@ -68,9 +68,11 @@ export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       }
 
       const retentionHours =
-        typeof body.retentionHours === 'number' && body.retentionHours > 0
-          ? Math.min(8760, Math.floor(body.retentionHours))
-          : 72;
+        body.retentionHours === null
+          ? null
+          : typeof body.retentionHours === 'number' && body.retentionHours > 0
+            ? Math.min(8760, Math.floor(body.retentionHours))
+            : 72;
 
       const created = await prisma.personalGroup.create({
         data: {
@@ -108,7 +110,7 @@ export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
       const body = (request.body || {}) as {
         name?: string;
         description?: string;
-        retentionHours?: number;
+        retentionHours?: number | null;
       };
 
       const existing = await prisma.personalGroup.findFirst({
@@ -128,9 +130,11 @@ export const personalRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
               ? body.description?.trim() || null
               : existing.description,
           retentionHours:
-            typeof body.retentionHours === 'number' && body.retentionHours > 0
-              ? Math.min(8760, Math.floor(body.retentionHours))
-              : existing.retentionHours,
+            body.retentionHours === null
+              ? null
+              : typeof body.retentionHours === 'number' && body.retentionHours > 0
+                ? Math.min(8760, Math.floor(body.retentionHours))
+                : existing.retentionHours,
         },
         include: {
           _count: {
