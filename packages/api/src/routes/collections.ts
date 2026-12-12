@@ -6,6 +6,8 @@ import {
   decryptResourceSpaceCredential,
   encryptResourceSpaceCredential,
   hashResourceSpacePassword,
+  livePreviewCache,
+  liveResourceSearchCache,
   ResourceSpaceClient,
   validateResourceSpaceUrl,
   type ResourceSpaceAuthType,
@@ -635,19 +637,32 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
           );
           const start = Math.max(0, Number(query.start ?? 0) || 0);
           const rows = Math.min(24, Math.max(1, Number(query.rows ?? 24) || 24));
-          const resources = await client.searchCollection(
+          const searchKey = [
+            auth.orgId,
+            link.id,
             link.remoteCollectionRef,
-            query.search ?? '',
+            query.search?.trim() ?? '',
             start,
             rows,
-          );
+          ].join(':');
+          let resources = liveResourceSearchCache.get(searchKey);
+          if (!resources) {
+            resources = (
+              await client.searchCollection(
+                link.remoteCollectionRef,
+                query.search ?? '',
+                start,
+                rows,
+              )
+            ).map((resource) => ({
+              ...resource,
+              previewUrl: `/api/v1/collections/resource-space/live/${link.id}/resources/${resource.ref}/preview`,
+            }));
+            liveResourceSearchCache.set(searchKey, resources);
+          }
+          reply.header('Cache-Control', 'private, max-age=60');
           return {
-            items: await Promise.all(
-              resources.map(async (resource) => ({
-                ...resource,
-                previewUrl: `/api/v1/collections/resource-space/live/${link.id}/resources/${resource.ref}/preview`,
-              })),
-            ),
+            items: resources,
             start,
             rows,
           };
@@ -690,13 +705,19 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
             link.connection.authType as ResourceSpaceAuthType,
             getResourceSpaceCredentials(link.connection),
           );
-          const fetched = await client.fetchResource(resourceRef, 'scr', 10 * 1024 * 1024);
-          if (!fetched) {
-            return reply.status(404).send({ error: 'Resource not found in ResourceSpace' });
+          const cacheKey = `${auth.orgId}:${link.id}:${resourceRef}:scr`;
+          let cached = livePreviewCache.get(cacheKey);
+          if (!cached) {
+            const fetched = await client.fetchResource(resourceRef, 'scr', 10 * 1024 * 1024);
+            if (!fetched) {
+              return reply.status(404).send({ error: 'Resource not found in ResourceSpace' });
+            }
+            cached = { buffer: fetched.buffer, contentType: fetched.contentType };
+            livePreviewCache.set(cacheKey, cached, fetched.buffer.byteLength);
           }
-          reply.header('Content-Type', fetched.contentType);
-          reply.header('Cache-Control', 'private, max-age=300');
-          return reply.send(fetched.buffer);
+          reply.header('Content-Type', cached.contentType);
+          reply.header('Cache-Control', 'private, max-age=300, stale-while-revalidate=300');
+          return reply.send(cached.buffer);
         });
       } catch (error) {
         return reply.status(502).send({

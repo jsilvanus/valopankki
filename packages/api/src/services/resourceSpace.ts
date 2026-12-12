@@ -31,6 +31,65 @@ export interface ResourceSpaceResource {
   data: Record<string, unknown>;
 }
 
+interface CacheEntry<T> {
+  value: T;
+  expiresAt: number;
+  size: number;
+}
+
+export class TtlCache<T> {
+  private readonly entries = new Map<string, CacheEntry<T>>();
+  private size = 0;
+
+  constructor(
+    private readonly ttlMs: number,
+    private readonly maxEntries: number,
+    private readonly maxSizeBytes = Number.POSITIVE_INFINITY,
+  ) {}
+
+  get(key: string): T | undefined {
+    const entry = this.entries.get(key);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= Date.now()) {
+      this.entries.delete(key);
+      this.size -= entry.size;
+      return undefined;
+    }
+    this.entries.delete(key);
+    this.entries.set(key, entry);
+    return entry.value;
+  }
+
+  set(key: string, value: T, size = 1): void {
+    if (size > this.maxSizeBytes) return;
+    const existing = this.entries.get(key);
+    if (existing) this.size -= existing.size;
+    this.entries.set(key, { value, expiresAt: Date.now() + this.ttlMs, size });
+    this.size += size;
+
+    while (this.entries.size > this.maxEntries || this.size > this.maxSizeBytes) {
+      const oldest = this.entries.entries().next().value as [string, CacheEntry<T>] | undefined;
+      if (!oldest) break;
+      this.entries.delete(oldest[0]);
+      this.size -= oldest[1].size;
+    }
+  }
+
+  clear(): void {
+    this.entries.clear();
+    this.size = 0;
+  }
+}
+
+export const liveResourceSearchCache = new TtlCache<
+  Array<ResourceSpaceResource & { previewUrl: string }>
+>(60_000, 200);
+
+export const livePreviewCache = new TtlCache<{
+  buffer: Buffer;
+  contentType: string;
+}>(300_000, 100, 50 * 1024 * 1024);
+
 function getCredentialKey(): Buffer {
   const configured = process.env.RESOURCE_SPACE_CREDENTIAL_KEY?.trim();
   if (!configured) {
