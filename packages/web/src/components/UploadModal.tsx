@@ -117,7 +117,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
       return;
     }
     if (!title.trim()) {
-      setErrorMessage('Anna asettille kuvaava otsikko.');
+      setErrorMessage('Anna tiedostolle kuvaava otsikko.');
       return;
     }
 
@@ -223,7 +223,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                   marginBottom: '1.5rem',
                 }}
               >
-                Asetti &quot;{successAsset.title}&quot; on nyt käytettävissä mediakirjastossa ja
+                Tiedosto &quot;{successAsset.title}&quot; on nyt käytettävissä mediakirjastossa ja
                 valmiina synkronoitu Canvaan.
               </p>
               <button type="button" className="btn btn-primary" onClick={onClose}>
@@ -383,7 +383,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                       size={14}
                       style={{ display: 'inline', color: 'var(--color-gold)', marginRight: '4px' }}
                     />
-                    Merkitse viralliseksi brändiasetiksi (näytetään Ilme-näkymässä)
+                    Merkitse viralliseksi bränditiedostoksi (näytetään Ilme-näkymässä)
                   </span>
                 </label>
               </div>

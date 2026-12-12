@@ -155,7 +155,7 @@ export function App() {
     try {
       const newAsset = await uploadAsset(formData);
       setAssets((prev) => [newAsset, ...prev]);
-      showToast(`Asetti "${newAsset.title}" tallennettu!`);
+      showToast(`Tiedosto "${newAsset.title}" tallennettu!`);
       return newAsset;
     } catch {
       // Local fallback creation
@@ -187,7 +187,7 @@ export function App() {
           'https://images.unsplash.com/photo-1544427920-c49ccfb85579?w=800&auto=format&fit=crop&q=80',
       };
       setAssets((prev) => [created, ...prev]);
-      showToast(`Asetti "${created.title}" lisätty!`);
+      showToast(`Tiedosto "${created.title}" lisätty!`);
       return created;
     }
   };
@@ -223,7 +223,7 @@ export function App() {
     }
     setAssets((prev) => prev.filter((a) => a.id !== id));
     setSelectedAsset(null);
-    showToast('Asetti poistettu onnistuneesti.');
+    showToast('Tiedosto poistettu onnistuneesti.');
   };
 
   // Shutter snap callback from live camera
