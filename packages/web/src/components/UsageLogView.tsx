@@ -27,7 +27,7 @@ export const UsageLogView: React.FC<UsageLogViewProps> = ({ logs }) => {
       <div className="section-header">
         <h2>Käyttö- ja auditointiloki</h2>
         <p>
-          Seurakunnan media-asettien käyttöhistoria Canvassa, verkkosivustolla ja painotuotteissa (
+          Seurakunnan mediatiedostojen käyttöhistoria Canvassa, verkkosivustolla ja painotuotteissa (
           {logs.length} tapahtumaa).
         </p>
       </div>
@@ -36,7 +36,7 @@ export const UsageLogView: React.FC<UsageLogViewProps> = ({ logs }) => {
         <table className="log-table">
           <thead>
             <tr>
-              <th>Media-asetti</th>
+              <th>Mediatiedosto</th>
               <th>Kanava</th>
               <th>Canva-julkaisu / Tunniste</th>
               <th>Käyttäjä</th>

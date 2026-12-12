@@ -10,6 +10,13 @@ interface AssetDetailModalProps {
   onCanvaUse: (asset: Asset) => void;
 }
 
+export function getAssetVariantUrl(asset: Asset, variantType: string): string | undefined {
+  return (
+    asset.variantUrls?.find((variant) => variant.type === variantType)?.url ??
+    asset.variants?.find((variant) => variant.variantType === variantType)?.url
+  );
+}
+
 export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
   asset,
   onClose,
@@ -28,10 +35,18 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
     setTimeout(() => setCopiedCanva(false), 2500);
   };
 
-  const handleDownloadVariant = (name: string, url?: string) => {
+  const handleDownloadVariant = (
+    name: string,
+    format: Asset['format'] | 'webp',
+    url?: string,
+  ) => {
     const link = document.createElement('a');
     link.href = url || asset.originalDownloadUrl || asset.previewUrl || '';
-    link.download = `${asset.title.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${name}.${asset.format}`;
+    link.download = `${asset.title
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')}-${name}.${format}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -180,7 +195,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                     <span className="meta-kv-value">{asset.mimeType}</span>
                   </div>
                   <div className="meta-kv-row">
-                    <span className="meta-kv-label">Brändiasetti</span>
+                    <span className="meta-kv-label">Bränditiedosto</span>
                     <span className="meta-kv-value">
                       {asset.isBrandAsset ? 'Kyllä (Virallinen)' : 'Ei'}
                     </span>
@@ -209,7 +224,9 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <button
                     type="button"
                     className="variant-btn"
-                    onClick={() => handleDownloadVariant('master', asset.originalDownloadUrl)}
+                    onClick={() =>
+                      handleDownloadVariant('master', asset.format, asset.originalDownloadUrl)
+                    }
                   >
                     <span>Alkuperäinen Master ({asset.format.toUpperCase()})</span>
                     <span className="variant-btn-meta">Täysi laatu</span>
@@ -218,7 +235,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <button
                     type="button"
                     className="variant-btn"
-                    onClick={() => handleDownloadVariant('preview-1080p')}
+                    onClick={() =>
+                      handleDownloadVariant(
+                        'preview-1080p',
+                        'webp',
+                        getAssetVariantUrl(asset, 'preview_1080p'),
+                      )
+                    }
                   >
                     <span>Web Preview 1080p (WebP)</span>
                     <span className="variant-btn-meta">1080px</span>
@@ -227,7 +250,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <button
                     type="button"
                     className="variant-btn"
-                    onClick={() => handleDownloadVariant('thumb-320')}
+                    onClick={() =>
+                      handleDownloadVariant(
+                        'thumb-320',
+                        'webp',
+                        getAssetVariantUrl(asset, 'thumb_320'),
+                      )
+                    }
                   >
                     <span>Thumbnail 320px</span>
                     <span className="variant-btn-meta">Pienoiskuva</span>
@@ -236,7 +265,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <button
                     type="button"
                     className="variant-btn"
-                    onClick={() => handleDownloadVariant('16-9')}
+                    onClick={() =>
+                      handleDownloadVariant(
+                        '16-9',
+                        'webp',
+                        getAssetVariantUrl(asset, 'landscape_16_9'),
+                      )
+                    }
                   >
                     <span>16:9 Vaakakuva</span>
                     <span className="variant-btn-meta">Videot &amp; Bannerit</span>
@@ -245,7 +280,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <button
                     type="button"
                     className="variant-btn"
-                    onClick={() => handleDownloadVariant('9-16-stories')}
+                    onClick={() =>
+                      handleDownloadVariant(
+                        '9-16-stories',
+                        'webp',
+                        getAssetVariantUrl(asset, 'portrait_9_16'),
+                      )
+                    }
                   >
                     <span>9:16 Pystykuva (Stories)</span>
                     <span className="variant-btn-meta">Instagram / TikTok</span>
@@ -254,7 +295,13 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <button
                     type="button"
                     className="variant-btn"
-                    onClick={() => handleDownloadVariant('1-1-square')}
+                    onClick={() =>
+                      handleDownloadVariant(
+                        '1-1-square',
+                        'webp',
+                        getAssetVariantUrl(asset, 'square_1_1'),
+                      )
+                    }
                   >
                     <span>1:1 Neliökuva</span>
                     <span className="variant-btn-meta">Somejulkaisut</span>
@@ -273,7 +320,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                 {confirmDelete ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
                     <span style={{ fontSize: '0.8rem', color: '#dc2626', fontWeight: 600 }}>
-                      Haluatko varmasti poistaa asetin?
+                      Haluatko varmasti poistaa tiedoston?
                     </span>
                     <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <button
@@ -302,7 +349,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                     style={{ width: '100%' }}
                   >
                     <Trash2 size={14} />
-                    <span>Poista asetti</span>
+                    <span>Poista tiedosto</span>
                   </button>
                 )}
               </div>

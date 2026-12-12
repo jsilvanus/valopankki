@@ -499,7 +499,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                             />
                             <span className="format-badge">{asset.format.toUpperCase()}</span>
                             {asset.isBrandAsset && (
-                              <span className="brand-dot" title="Virallinen brändiasetti">
+                              <span className="brand-dot" title="Virallinen bränditiedosto">
                                 ★
                               </span>
                             )}
@@ -529,7 +529,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                             {asset.isBrandAsset && (
                               <span
                                 className="card-badge-top-right"
-                                title="Virallinen seurakunnan brändiasetti"
+                                title="Virallinen seurakunnan bränditiedosto"
                               >
                                 <Sparkles
                                   size={11}
@@ -646,7 +646,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                           />
                           <span className="format-badge">{asset.format.toUpperCase()}</span>
                           {asset.isBrandAsset && (
-                            <span className="brand-dot" title="Virallinen brändiasetti">
+                            <span className="brand-dot" title="Virallinen bränditiedosto">
                               ★
                             </span>
                           )}
@@ -676,7 +676,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                           {asset.isBrandAsset && (
                             <span
                               className="card-badge-top-right"
-                              title="Virallinen seurakunnan brändiasetti"
+                              title="Virallinen seurakunnan bränditiedosto"
                             >
                               <Sparkles
                                 size={11}
