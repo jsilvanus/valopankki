@@ -192,6 +192,20 @@ async function fetchJson(url: URL, timeoutMs = 15_000): Promise<unknown> {
   return await response.json();
 }
 
+async function fetchPublicPage(url: URL, timeoutMs = 15_000): Promise<string> {
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'text/html,application/xhtml+xml',
+      'User-Agent': 'Valopankki ResourceSpace integration',
+    },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!response.ok) {
+    throw new Error(`ResourceSpace returned HTTP ${response.status}`);
+  }
+  return await response.text();
+}
+
 export class ResourceSpaceClient {
   constructor(
     private readonly baseUrl: URL,
@@ -259,7 +273,8 @@ export class ResourceSpaceClient {
 
   async testConnection(): Promise<void> {
     if (this.authType === 'public') {
-      await this.signedRequest({ function: 'search_public_collections', search: '' });
+      const homepage = new URL(this.baseUrl.href);
+      await fetchPublicPage(homepage);
       return;
     }
     await this.signedRequest({ function: 'get_user_collections' });
@@ -267,14 +282,36 @@ export class ResourceSpaceClient {
 
   async getCollections(): Promise<ResourceSpaceCollection[]> {
     if (this.authType === 'public') {
-      const result = await this.signedRequest({
-        function: 'search_public_collections',
-        search: '',
-        order_by: 'name',
-        sort: 'ASC',
-        exclude_themes: '1',
-      });
-      return normalizeCollections(result);
+      try {
+        const result = await this.signedRequest({
+          function: 'search_public_collections',
+          search: '',
+          order_by: 'name',
+          sort: 'ASC',
+          exclude_themes: '1',
+        });
+        const collections = normalizeCollections(result);
+        if (collections.length > 0) return collections;
+      } catch {
+        // Public browser access does not guarantee unauthenticated API access.
+      }
+
+      const featuredPage = new URL(`${this.baseUrl.href}/pages/collections_featured.php`);
+      const html = await fetchPublicPage(featuredPage);
+      const collections: ResourceSpaceCollection[] = [];
+      const seen = new Set<string>();
+      const refPattern =
+        /(?:collection(?:s)?(?:[_-]featured)?\.php\?[^"'<>]*?(?:ref|collection|c)=([0-9]+)|[?&](?:ref|collection|c)=([0-9]+))/gi;
+      for (const match of html.matchAll(refPattern)) {
+        const ref = match[1] ?? match[2];
+        if (!ref || seen.has(ref)) continue;
+        seen.add(ref);
+        const start = Math.max(0, match.index - 120);
+        const nearby = html.slice(start, (match.index ?? 0) + 240).replace(/<[^>]+>/g, ' ');
+        const name = nearby.replace(/\s+/g, ' ').trim().slice(0, 120) || `Collection ${ref}`;
+        collections.push({ ref, name, public: true });
+      }
+      return collections;
     }
     const result = await this.signedRequest({ function: 'get_user_collections' });
     return normalizeCollections(result);
@@ -289,6 +326,46 @@ export class ResourceSpaceClient {
     const combinedSearch = [search.trim(), `!collection${remoteCollectionRef}`]
       .filter(Boolean)
       .join(' ');
+    if (this.authType === 'public') {
+      try {
+        const result = await this.signedRequest({
+          function: 'do_search',
+          search: combinedSearch,
+          restypes: '',
+          order_by: 'date',
+          sort: 'DESC',
+          archive: '0',
+          rows: String(rows),
+          start: String(start),
+          fetch_field: '8',
+        });
+        return normalizeResources(result);
+      } catch {
+        const searchPage = new URL(`${this.baseUrl.href}/pages/search.php`);
+        searchPage.searchParams.set('search', combinedSearch);
+        try {
+          const html = await fetchPublicPage(searchPage);
+          const resources: ResourceSpaceResource[] = [];
+          const seen = new Set<string>();
+          const refPattern =
+            /(?:pages\/(?:view|download)\.php\?[^"'<>]*?(?:ref|resource)=([0-9]+))/gi;
+          for (const match of html.matchAll(refPattern)) {
+            const ref = match[1];
+            if (!ref || seen.has(ref)) continue;
+            seen.add(ref);
+            resources.push({
+              ref,
+              title: `Resource ${ref}`,
+              data: {},
+            });
+          }
+          return resources;
+        } catch {
+          return [];
+        }
+      }
+    }
+
     const result = await this.signedRequest({
       function: 'do_search',
       search: combinedSearch,
@@ -324,7 +401,20 @@ export class ResourceSpaceClient {
     size = '',
     maxBytes = 25 * 1024 * 1024,
   ): Promise<{ buffer: Buffer; contentType: string; upstreamUrl: string } | null> {
-    const upstreamUrl = await this.getResourcePath(ref, size);
+    let upstreamUrl: string | null = null;
+    try {
+      upstreamUrl = await this.getResourcePath(ref, size);
+    } catch {
+      if (this.authType !== 'public') throw new Error('ResourceSpace resource lookup failed');
+    }
+    if (!upstreamUrl && this.authType === 'public') {
+      const direct = new URL(`${this.baseUrl.href}/pages/download.php`);
+      direct.searchParams.set('noattach', 'true');
+      direct.searchParams.set('ref', ref);
+      if (size) direct.searchParams.set('size', size);
+      if (size) direct.searchParams.set('direct', '1');
+      upstreamUrl = direct.href;
+    }
     if (!upstreamUrl) return null;
     let url: URL;
     try {
