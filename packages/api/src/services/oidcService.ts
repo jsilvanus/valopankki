@@ -52,7 +52,7 @@ export class OIDCService {
     codeChallenge: string;
     redirectUri?: string;
   }): string {
-    const url = new URL(`${this.config.issuer}/authorize`);
+    const url = new URL(`${this.config.issuer}/auth`);
     url.searchParams.set('client_id', this.config.clientId);
     url.searchParams.set('redirect_uri', params.redirectUri || this.config.redirectUri);
     url.searchParams.set('response_type', 'code');
