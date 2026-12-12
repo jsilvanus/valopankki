@@ -40,7 +40,7 @@ export function useAuth(): UseAuthReturn {
         });
 
         if (response.ok) {
-          const userData = await response.json() as OIDCUser;
+          const userData = (await response.json()) as OIDCUser;
           setUser(userData);
           setError(null);
         } else if (response.status === 401) {
@@ -109,27 +109,30 @@ export function useAuth(): UseAuthReturn {
     }
   }, []);
 
-  const register = useCallback(async (email: string) => {
-    setIsLoading(true);
-    setError(null);
+  const register = useCallback(
+    async (email: string) => {
+      setIsLoading(true);
+      setError(null);
 
-    try {
-      // For now, registration redirects to Tunnus sign-up
-      // In the future, this could call a /api/auth/register endpoint
-      // that creates a user account in Tunnus programmatically
+      try {
+        // For now, registration redirects to Tunnus sign-up
+        // In the future, this could call a /api/auth/register endpoint
+        // that creates a user account in Tunnus programmatically
 
-      // Store email and redirect to login with sign-up flow
-      if (typeof window !== 'undefined') {
-        document.cookie = `signup_email=${encodeURIComponent(email)}; path=/`;
+        // Store email and redirect to login with sign-up flow
+        if (typeof window !== 'undefined') {
+          document.cookie = `signup_email=${encodeURIComponent(email)}; path=/`;
+        }
+
+        await login(email);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Registration failed';
+        setError(message);
+        setIsLoading(false);
       }
-
-      await login(email);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Registration failed';
-      setError(message);
-      setIsLoading(false);
-    }
-  }, [login]);
+    },
+    [login],
+  );
 
   const clearError = useCallback(() => {
     setError(null);

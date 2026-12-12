@@ -62,4 +62,3 @@ createRoot(root).render(
     <AppWrapper />
   </StrictMode>,
 );
-

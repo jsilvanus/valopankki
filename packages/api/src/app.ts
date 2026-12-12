@@ -24,15 +24,17 @@ import { createOIDCService } from './services/oidcService.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const rawDomainPath = (process.env.DOMAIN_PATH || '/').trim();
-  const domainPath =
-    rawDomainPath === '/' ? '/' : `/${rawDomainPath.replace(/^\/+|\/+$/g, '')}`;
+  const domainPath = rawDomainPath === '/' ? '/' : `/${rawDomainPath.replace(/^\/+|\/+$/g, '')}`;
   const apiPrefix = domainPath === '/' ? '' : domainPath;
 
   const app = Fastify({
     logger: false,
     rewriteUrl: (req) => {
       const url = req.url || '/';
-      if (apiPrefix && (url === apiPrefix || url.startsWith(`${apiPrefix}/`) || url.startsWith(`${apiPrefix}?`))) {
+      if (
+        apiPrefix &&
+        (url === apiPrefix || url.startsWith(`${apiPrefix}/`) || url.startsWith(`${apiPrefix}?`))
+      ) {
         const stripped = url.slice(apiPrefix.length);
         return stripped.startsWith('/') ? stripped : `/${stripped}`;
       }
@@ -150,12 +152,9 @@ export async function buildApp(): Promise<FastifyInstance> {
             // For streams or other types, don't modify
             return payload;
           }
-          
+
           if (!html.includes('<base')) {
-            html = html.replace(
-              '</head>',
-              `  <base href="${apiPrefix}/" />\n  </head>`
-            );
+            html = html.replace('</head>', `  <base href="${apiPrefix}/" />\n  </head>`);
           }
           return html;
         }

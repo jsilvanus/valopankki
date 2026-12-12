@@ -57,9 +57,12 @@ export async function registerAuthRoutes(
    * GET /api/auth/authorize
    * Start OAuth 2.0 flow via browser navigation
    */
-  app.get<{ Querystring: { redirect_uri?: string } }>('/api/auth/authorize', async (request, reply) => {
-    return handleAuthorize(request.query?.redirect_uri, reply);
-  });
+  app.get<{ Querystring: { redirect_uri?: string } }>(
+    '/api/auth/authorize',
+    async (request, reply) => {
+      return handleAuthorize(request.query?.redirect_uri, reply);
+    },
+  );
 
   /**
    * POST /api/auth/authorize
