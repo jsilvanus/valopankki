@@ -37,10 +37,7 @@ export class OIDCService {
    */
   generatePKCEChallenge(): PKCEChallenge {
     const codeVerifier = crypto.randomBytes(32).toString('base64url');
-    const codeChallenge = crypto
-      .createHash('sha256')
-      .update(codeVerifier)
-      .digest('base64url');
+    const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
     return { codeVerifier, codeChallenge };
   }
 
@@ -97,7 +94,7 @@ export class OIDCService {
         throw new Error(`Token exchange failed: ${response.status} ${error}`);
       }
 
-      const data = await response.json() as {
+      const data = (await response.json()) as {
         id_token?: string;
         access_token?: string;
         refresh_token?: string;
@@ -111,7 +108,9 @@ export class OIDCService {
         expiresIn: data.expires_in,
       } as TokenResponse;
     } catch (error) {
-      throw new Error(`OIDC token exchange error: ${error instanceof Error ? error.message : String(error)}`);
+      throw new Error(
+        `OIDC token exchange error: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
