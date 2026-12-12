@@ -102,10 +102,7 @@ type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
 const jwksCache = new Map<string, Promise<RemoteJwks>>();
 
 /** Resolve the signing-key endpoint from OIDC discovery; issuer paths are significant. */
-export async function discoverJwksUri(
-  issuer: string,
-  fetcher: typeof fetch = fetch,
-): Promise<URL> {
+export async function discoverJwksUri(issuer: string, fetcher: typeof fetch = fetch): Promise<URL> {
   const normalizedIssuer = issuer.replace(/\/+$/, '');
   const discoveryUrl = new URL(`${normalizedIssuer}/.well-known/openid-configuration`);
 

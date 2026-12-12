@@ -5,7 +5,7 @@ import './LoginPage.css';
 
 export const LoginPage: React.FC = () => {
   const handleSSOClick = async () => {
-    await initiateOidcLogin('valopankki');
+    await initiateOidcLogin();
   };
 
   return (

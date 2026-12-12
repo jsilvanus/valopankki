@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { verifyTunnusToken, parseValopankkiGroup, type AuthContext } from '../auth.js';
 import { prisma } from '../db.js';
 import type { OIDCService } from '../services/oidcService.js';
@@ -130,10 +130,6 @@ export async function registerAuthRoutes(
 
         // Parse groups to ValopankkiRights
         const groups = payload.groups || [];
-        const parsedRights = groups
-          .map((g: string) => parseValopankkiGroup(g))
-          .filter((r): r is ReturnType<typeof parseValopankkiGroup> => r !== null);
-
         // Create or update session
         const sessionToken = crypto.randomBytes(32).toString('hex');
         const expiresAt = tokens.expiresIn
@@ -141,7 +137,7 @@ export async function registerAuthRoutes(
           : new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 hours default
 
         // Store session in database
-        const session = await prisma.oIDCSession.upsert({
+        await prisma.oIDCSession.upsert({
           where: { userSub: payload.sub },
           update: {
             userEmail: payload.email,
@@ -262,7 +258,7 @@ export async function registerAuthRoutes(
         await prisma.oIDCSession.deleteMany({
           where: { sessionToken },
         });
-      } catch (error) {
+      } catch {
         // Ignore database errors during logout
       }
     }
@@ -275,7 +271,7 @@ export async function registerAuthRoutes(
    * GET /.well-known/openid-configuration
    * RFC 8414 OpenID Connect Discovery endpoint
    */
-  app.get('/.well-known/openid-configuration', async (request, reply) => {
+  app.get('/.well-known/openid-configuration', async () => {
     return {
       issuer: normalizedPublicUrl,
       authorization_endpoint: `${normalizedPublicUrl}/api/auth/authorize`,
@@ -297,7 +293,7 @@ export async function registerAuthRoutes(
    * Middleware to enforce authentication on protected routes
    * Usage: app.get('/protected', { preHandler: requireAuth }, handler)
    */
-  app.decorate('requireAuth', async (request: any) => {
+  app.decorate('requireAuth', async (request: FastifyRequest & { auth?: AuthContext }) => {
     const sessionToken = request.cookies.session_token;
 
     if (!sessionToken) {
@@ -332,7 +328,7 @@ export async function registerAuthRoutes(
         .map((g: string) => parseValopankkiGroup(g))
         .filter((r): r is ReturnType<typeof parseValopankkiGroup> => r !== null);
 
-      (request as any).auth = {
+      request.auth = {
         userId: session.id,
         sub: session.userSub,
         email: session.userEmail,

@@ -3004,3 +3004,74 @@ body,
   border-color: var(--color-gold);
   color: var(--color-navy-dark);
 }
+
+.resourcespace-admin-form,
+.resourcespace-admin-list {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.resourcespace-admin-form h4,
+.resourcespace-admin-list h4 {
+  margin: 0;
+  color: var(--color-navy);
+  font-size: 0.9rem;
+}
+
+.resourcespace-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+}
+
+.resourcespace-admin-row > div:first-child {
+  display: grid;
+  min-width: 0;
+}
+
+.resourcespace-admin-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.resourcespace-admin-row span,
+.resourcespace-admin-row small {
+  color: var(--color-text-muted);
+  font-size: 0.72rem;
+}
+
+.resourcespace-admin-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.resourcespace-remote-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  cursor: pointer;
+  text-align: left;
+}
+
+.resourcespace-remote-row.active {
+  border-color: var(--color-navy);
+  background: var(--color-navy);
+  color: #fff;
+}
+
+.resourcespace-remote-row.active small {
+  color: rgba(255, 255, 255, 0.75);
+}
