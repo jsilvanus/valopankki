@@ -97,14 +97,65 @@ export function evaluateAccess(
   return false;
 }
 
-let jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null;
+type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
 
-function getJwks(issuer: string) {
-  if (!jwksCache) {
-    const jwksUrl = new URL(`${issuer.replace(/\/+$/, '')}/.well-known/jwks.json`);
-    jwksCache = createRemoteJWKSet(jwksUrl);
+const jwksCache = new Map<string, Promise<RemoteJwks>>();
+
+/** Resolve the signing-key endpoint from OIDC discovery; issuer paths are significant. */
+export async function discoverJwksUri(
+  issuer: string,
+  fetcher: typeof fetch = fetch,
+): Promise<URL> {
+  const normalizedIssuer = issuer.replace(/\/+$/, '');
+  const discoveryUrl = new URL(`${normalizedIssuer}/.well-known/openid-configuration`);
+
+  let response: Response;
+  try {
+    response = await fetcher(discoveryUrl, {
+      headers: { Accept: 'application/json' },
+      redirect: 'follow',
+    });
+  } catch (error) {
+    throw new Error(
+      `OIDC discovery request failed for ${discoveryUrl}: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
-  return jwksCache;
+  if (!response.ok) {
+    throw new Error(
+      `OIDC discovery request failed: GET ${discoveryUrl} returned HTTP ${response.status} ${response.statusText}`,
+    );
+  }
+
+  const metadata = (await response.json()) as { issuer?: unknown; jwks_uri?: unknown };
+  if (metadata.issuer !== normalizedIssuer) {
+    throw new Error(
+      `OIDC discovery issuer mismatch: configured '${normalizedIssuer}', received '${String(metadata.issuer)}'`,
+    );
+  }
+  if (typeof metadata.jwks_uri !== 'string' || !metadata.jwks_uri) {
+    throw new Error(`OIDC discovery document at ${discoveryUrl} has no jwks_uri`);
+  }
+
+  const jwksUrl = new URL(metadata.jwks_uri);
+  if (jwksUrl.protocol !== 'https:' && jwksUrl.hostname !== 'localhost') {
+    throw new Error(`OIDC jwks_uri must use HTTPS: ${jwksUrl}`);
+  }
+  return jwksUrl;
+}
+
+async function getJwks(issuer: string): Promise<RemoteJwks> {
+  const normalizedIssuer = issuer.replace(/\/+$/, '');
+  let cached = jwksCache.get(normalizedIssuer);
+  if (!cached) {
+    cached = discoverJwksUri(normalizedIssuer)
+      .then((jwksUrl) => createRemoteJWKSet(jwksUrl))
+      .catch((error) => {
+        jwksCache.delete(normalizedIssuer);
+        throw error;
+      });
+    jwksCache.set(normalizedIssuer, cached);
+  }
+  return cached;
 }
 
 export interface VerifyTokenOptions {
@@ -134,7 +185,7 @@ export async function verifyTunnusToken(
 
   const issuer =
     options.issuer || process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi';
-  const jwks = getJwks(issuer);
+  const jwks = await getJwks(issuer);
 
   const { payload } = await jwtVerify(token, jwks, {
     issuer,
