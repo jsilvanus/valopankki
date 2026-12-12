@@ -150,7 +150,7 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
       preHandler: [requireAuth('all', 'admin')],
       schema: { description: 'List tenant ResourceSpace connections', tags: ['ResourceSpace'] },
     },
-    async (request, reply) => {
+    async (request) => {
       const auth = request.auth!;
       return await withTenant(auth.orgId, async (tx) => {
         const connections = await tx.resourceSpaceConnection.findMany({
@@ -429,7 +429,7 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
               fetched.contentType.split('/')[1]?.split(';')[0]?.replace('jpeg', 'jpg') ||
               'bin';
             const fileName = `${resource.title || `Resource ${resource.ref}`}.${ext}`.replace(
-              /[\/\\]+/g,
+              /[/\\]+/g,
               '-',
             );
             const { format, mimeType } = detectAssetFormat(fileName, fetched.contentType);

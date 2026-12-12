@@ -9,7 +9,6 @@ import type {
   Collection,
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
-import { isAuthenticated } from './auth.js';
 import { getBasePath } from './basePath.js';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? getBasePath();

@@ -69,6 +69,9 @@ export function useAuth(): UseAuthReturn {
       // Store redirect path in cookie (will be cleared after callback)
       if (typeof window !== 'undefined') {
         document.cookie = `oauth_redirect_to=${encodeURIComponent(window.location.pathname)}; path=/`;
+        if (email) {
+          document.cookie = `signup_email=${encodeURIComponent(email)}; path=/`;
+        }
         window.location.href = withBasePath('/api/auth/authorize');
       }
 

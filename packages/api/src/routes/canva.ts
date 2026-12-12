@@ -379,7 +379,11 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
         const where: Record<string, unknown> = {
           orgId: auth.orgId,
-          OR: [{ isPrivate: false }, { isPrivate: true, ownerId: auth.userId }],
+          OR: [
+            { isPrivate: false },
+            { isPrivate: true, ownerId: auth.userId },
+            { id: defaultPrivateCollection.id },
+          ],
         };
         if (query.type && query.type !== 'all') {
           where.type = query.type;

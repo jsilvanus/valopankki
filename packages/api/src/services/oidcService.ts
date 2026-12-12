@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 export interface OIDCConfig {
   issuer: string;
   clientId: string;
-  clientSecret: string;
+  clientSecret?: string;
   redirectUri: string;
   scope: string[];
   jwksUri: string;
@@ -26,8 +26,8 @@ export interface TokenResponse {
  */
 export class OIDCService {
   constructor(private config: OIDCConfig) {
-    if (!config.issuer || !config.clientId || !config.clientSecret) {
-      throw new Error('Invalid OIDC configuration: missing issuer, clientId, or clientSecret');
+    if (!config.issuer || !config.clientId) {
+      throw new Error('Invalid OIDC configuration: missing issuer or clientId');
     }
   }
 
@@ -75,10 +75,12 @@ export class OIDCService {
       grant_type: 'authorization_code',
       code: params.code,
       client_id: this.config.clientId,
-      client_secret: this.config.clientSecret,
       redirect_uri: params.redirectUri || this.config.redirectUri,
       code_verifier: params.codeVerifier,
     });
+    if (this.config.clientSecret) {
+      body.set('client_secret', this.config.clientSecret);
+    }
 
     try {
       const response = await fetch(tokenUrl, {

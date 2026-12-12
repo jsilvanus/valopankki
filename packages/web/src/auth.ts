@@ -21,7 +21,7 @@ export function getOAuthRedirectUri(): string {
 /**
  * Get the OAuth authorize endpoint URL
  */
-export function getOAuthAuthorizeUrl(_clientId?: string): string {
+export function getOAuthAuthorizeUrl(): string {
   const baseUrl = window.location.origin;
   return `${baseUrl}${withBasePath('/api/auth/authorize')}`;
 }
@@ -30,13 +30,13 @@ export function getOAuthAuthorizeUrl(_clientId?: string): string {
  * Initiate OIDC login flow by redirecting to /api/auth/authorize
  * This endpoint acts as a relay to Tunnus OIDC
  */
-export async function initiateOidcLogin(clientId = 'valopankki'): Promise<void> {
+export async function initiateOidcLogin(): Promise<void> {
   if (typeof window !== 'undefined') {
     document.cookie = `oauth_redirect_to=${encodeURIComponent(withBasePath('/'))}; path=/`;
   }
 
   // Redirect to our backend OAuth relay endpoint (which sets PKCE cookies and redirects to Tunnus)
-  window.location.href = getOAuthAuthorizeUrl(clientId);
+  window.location.href = getOAuthAuthorizeUrl();
 }
 
 /**
@@ -50,8 +50,6 @@ export async function handleOAuthCallback(code: string, state: string): Promise<
       console.error('OAuth state mismatch');
       return false;
     }
-
-    const redirectUri = getOAuthRedirectUri();
 
     // Exchange code for token via /api/auth/callback
     // The backend sets httpOnly session_token cookie automatically
@@ -108,32 +106,4 @@ export async function logout(): Promise<void> {
     console.error('Logout failed:', error);
   }
   window.location.href = withBasePath('/');
-}
-
-// ============== PKCE Helpers ==============
-
-function generateCodeVerifier(): string {
-  const array = new Uint8Array(32);
-  crypto.getRandomValues(array);
-  return base64UrlEncode(array);
-}
-
-async function generateCodeChallenge(verifier: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const data = encoder.encode(verifier);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return base64UrlEncode(new Uint8Array(digest));
-}
-
-function base64UrlEncode(buffer: Uint8Array): string {
-  return btoa(String.fromCharCode(...buffer))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=/g, '');
-}
-
-function generateState(): string {
-  const array = new Uint8Array(16);
-  crypto.getRandomValues(array);
-  return base64UrlEncode(array);
 }
