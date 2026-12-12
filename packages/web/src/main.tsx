@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
 import { LoginPage } from './components/LoginPage.js';
 import { OAuthCallback } from './components/OAuthCallback.js';
+import { withBasePath } from './basePath.js';
 import './styles.css';
 
 const root = document.getElementById('root');
@@ -20,7 +21,7 @@ function AppWrapper() {
     // Check session by calling /api/auth/userinfo endpoint
     async function checkAuth() {
       try {
-        const response = await fetch('/api/auth/userinfo', {
+        const response = await fetch(withBasePath('/api/auth/userinfo'), {
           method: 'GET',
           credentials: 'include',
         });
@@ -40,9 +41,10 @@ function AppWrapper() {
   }
 
   const path = window.location.pathname;
+  const callbackPath = withBasePath('/auth/callback');
 
   // OAuth callback handler
-  if (path === '/auth/callback') {
+  if (path === callbackPath || path === '/auth/callback') {
     return <OAuthCallback />;
   }
 

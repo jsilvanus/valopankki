@@ -16,14 +16,13 @@ export async function registerAuthRoutes(
 ): Promise<void> {
   const { oidcService, publicUrl, domainPath = '' } = options;
 
-  /**
-   * POST /api/auth/authorize
-   * Start OAuth 2.0 flow by redirecting to Tunnus authorization endpoint
-   */
-  app.post<{ Body: { redirectUri?: string } }>(`${domainPath}/api/auth/authorize`, async (request, reply) => {
-    const redirectUri = request.body?.redirectUri;
+  const normalizedPublicUrl = publicUrl.replace(/\/+$/, '');
+  const defaultRedirect = domainPath && domainPath !== '/' ? domainPath : '/';
 
-    // Generate PKCE challenge
+  const handleAuthorize = async (
+    redirectUri: string | undefined,
+    reply: import('fastify').FastifyReply,
+  ) => {
     const { codeVerifier, codeChallenge } = oidcService.generatePKCEChallenge();
     const state = oidcService.generateState();
 
@@ -33,6 +32,7 @@ export async function registerAuthRoutes(
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
+      path: '/',
       maxAge: 10 * 60, // 10 minutes in seconds
     });
 
@@ -40,18 +40,33 @@ export async function registerAuthRoutes(
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
+      path: '/',
       maxAge: 10 * 60, // 10 minutes in seconds
     });
 
-    // Build authorization URL
     const authUrl = oidcService.buildAuthorizationUrl({
       state,
       codeChallenge,
       ...(redirectUri && { redirectUri }),
     });
 
-    // Redirect to Tunnus
     return reply.redirect(authUrl);
+  };
+
+  /**
+   * GET /api/auth/authorize
+   * Start OAuth 2.0 flow via browser navigation
+   */
+  app.get<{ Querystring: { redirect_uri?: string } }>('/api/auth/authorize', async (request, reply) => {
+    return handleAuthorize(request.query?.redirect_uri, reply);
+  });
+
+  /**
+   * POST /api/auth/authorize
+   * Start OAuth 2.0 flow by redirecting to Tunnus authorization endpoint
+   */
+  app.post<{ Body: { redirectUri?: string } }>('/api/auth/authorize', async (request, reply) => {
+    return handleAuthorize(request.body?.redirectUri, reply);
   });
 
   /**
@@ -59,7 +74,7 @@ export async function registerAuthRoutes(
    * OAuth callback handler - exchanges authorization code for token
    */
   app.get<{ Querystring: { code?: string; state?: string; error?: string } }>(
-    `${domainPath}/api/auth/callback`,
+    '/api/auth/callback',
     async (request, reply) => {
       const { code, state, error } = request.query;
 
@@ -161,12 +176,12 @@ export async function registerAuthRoutes(
         });
 
         // Clear temporary OAuth cookies
-        reply.clearCookie('oauth_state');
-        reply.clearCookie('oauth_code_verifier');
+        reply.clearCookie('oauth_state', { path: '/' });
+        reply.clearCookie('oauth_code_verifier', { path: '/' });
 
         // Redirect to home page
-        const redirectTo = request.cookies.oauth_redirect_to || '/';
-        reply.clearCookie('oauth_redirect_to');
+        const redirectTo = request.cookies.oauth_redirect_to || defaultRedirect;
+        reply.clearCookie('oauth_redirect_to', { path: '/' });
         return reply.redirect(redirectTo);
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error';
@@ -182,7 +197,7 @@ export async function registerAuthRoutes(
    * GET /api/auth/userinfo
    * Return current authenticated user info
    */
-  app.get(`${domainPath}/api/auth/userinfo`, async (request, reply) => {
+  app.get('/api/auth/userinfo', async (request, reply) => {
     const sessionToken = request.cookies.session_token;
 
     if (!sessionToken) {
@@ -236,7 +251,7 @@ export async function registerAuthRoutes(
    * POST /api/auth/logout
    * Clear session and log out user
    */
-  app.post(`${domainPath}/api/auth/logout`, async (request, reply) => {
+  app.post('/api/auth/logout', async (request, reply) => {
     const sessionToken = request.cookies.session_token;
 
     if (sessionToken) {
@@ -257,12 +272,12 @@ export async function registerAuthRoutes(
    * GET /.well-known/openid-configuration
    * RFC 8414 OpenID Connect Discovery endpoint
    */
-  app.get(`${domainPath}/.well-known/openid-configuration`, async (request, reply) => {
+  app.get('/.well-known/openid-configuration', async (request, reply) => {
     return {
-      issuer: publicUrl,
-      authorization_endpoint: `${publicUrl}${domainPath}/api/auth/authorize`,
-      token_endpoint: `${publicUrl}${domainPath}/api/auth/token`,
-      userinfo_endpoint: `${publicUrl}${domainPath}/api/auth/userinfo`,
+      issuer: normalizedPublicUrl,
+      authorization_endpoint: `${normalizedPublicUrl}/api/auth/authorize`,
+      token_endpoint: `${normalizedPublicUrl}/api/auth/token`,
+      userinfo_endpoint: `${normalizedPublicUrl}/api/auth/userinfo`,
       scopes_supported: ['openid', 'email', 'profile'],
       grant_types_supported: ['authorization_code'],
       response_types_supported: ['code'],

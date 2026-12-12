@@ -2,6 +2,8 @@
  * Authentication utilities for OIDC SSO via Tunnus
  */
 
+import { withBasePath } from './basePath.js';
+
 export interface AuthToken {
   accessToken: string;
   expiresAt: number;
@@ -13,15 +15,15 @@ export interface AuthToken {
  */
 export function getOAuthRedirectUri(): string {
   const baseUrl = window.location.origin;
-  return `${baseUrl}/auth/callback`;
+  return `${baseUrl}${withBasePath('/api/auth/callback')}`;
 }
 
 /**
  * Get the OAuth authorize endpoint URL
  */
-export function getOAuthAuthorizeUrl(clientId?: string): string {
+export function getOAuthAuthorizeUrl(_clientId?: string): string {
   const baseUrl = window.location.origin;
-  return `${baseUrl}/api/auth/authorize`;
+  return `${baseUrl}${withBasePath('/api/auth/authorize')}`;
 }
 
 /**
@@ -29,31 +31,12 @@ export function getOAuthAuthorizeUrl(clientId?: string): string {
  * This endpoint acts as a relay to Tunnus OIDC
  */
 export async function initiateOidcLogin(clientId = 'valopankki'): Promise<void> {
-  // Generate PKCE code challenge
-  const codeVerifier = generateCodeVerifier();
-  const codeChallenge = await generateCodeChallenge(codeVerifier);
-
-  // Store code verifier for later exchange
-  if (typeof window !== 'undefined' && window.localStorage) {
-    window.localStorage.setItem('oauth_code_verifier', codeVerifier);
-    window.localStorage.setItem('oauth_state', generateState());
+  if (typeof window !== 'undefined') {
+    document.cookie = `oauth_redirect_to=${encodeURIComponent(withBasePath('/'))}; path=/`;
   }
 
-  const redirectUri = getOAuthRedirectUri();
-  const state = window.localStorage?.getItem('oauth_state') || generateState();
-
-  // Build URL for /api/auth/authorize (which relays to Tunnus)
-  const authUrl = new URL(getOAuthAuthorizeUrl());
-  authUrl.searchParams.set('client_id', clientId);
-  authUrl.searchParams.set('response_type', 'code');
-  authUrl.searchParams.set('redirect_uri', redirectUri);
-  authUrl.searchParams.set('scope', 'openid profile email');
-  authUrl.searchParams.set('code_challenge', codeChallenge);
-  authUrl.searchParams.set('code_challenge_method', 'S256');
-  authUrl.searchParams.set('state', state);
-
-  // Redirect to our OAuth relay endpoint
-  window.location.href = authUrl.toString();
+  // Redirect to our backend OAuth relay endpoint (which sets PKCE cookies and redirects to Tunnus)
+  window.location.href = getOAuthAuthorizeUrl(clientId);
 }
 
 /**
@@ -72,7 +55,7 @@ export async function handleOAuthCallback(code: string, state: string): Promise<
 
     // Exchange code for token via /api/auth/callback
     // The backend sets httpOnly session_token cookie automatically
-    const response = await fetch('/api/auth/callback', {
+    const response = await fetch(withBasePath('/api/auth/callback'), {
       method: 'GET',
       credentials: 'include',
     });
@@ -102,7 +85,7 @@ export async function handleOAuthCallback(code: string, state: string): Promise<
  */
 export async function isAuthenticated(): Promise<boolean> {
   try {
-    const response = await fetch('/api/auth/userinfo', {
+    const response = await fetch(withBasePath('/api/auth/userinfo'), {
       method: 'GET',
       credentials: 'include',
     });
@@ -117,14 +100,14 @@ export async function isAuthenticated(): Promise<boolean> {
  */
 export async function logout(): Promise<void> {
   try {
-    await fetch('/api/auth/logout', {
+    await fetch(withBasePath('/api/auth/logout'), {
       method: 'POST',
       credentials: 'include',
     });
   } catch (error) {
     console.error('Logout failed:', error);
   }
-  window.location.href = '/';
+  window.location.href = withBasePath('/');
 }
 
 // ============== PKCE Helpers ==============

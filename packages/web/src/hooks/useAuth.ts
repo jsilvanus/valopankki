@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { withBasePath } from '../basePath.js';
 
 export interface OIDCUser {
   sub: string;
@@ -34,7 +35,7 @@ export function useAuth(): UseAuthReturn {
 
     const checkAuth = async () => {
       try {
-        const response = await fetch('/api/auth/userinfo', {
+        const response = await fetch(withBasePath('/api/auth/userinfo'), {
           credentials: 'include', // Include cookies
         });
 
@@ -68,18 +69,7 @@ export function useAuth(): UseAuthReturn {
       // Store redirect path in cookie (will be cleared after callback)
       if (typeof window !== 'undefined') {
         document.cookie = `oauth_redirect_to=${encodeURIComponent(window.location.pathname)}; path=/`;
-      }
-
-      // Redirect to backend authorization endpoint
-      const response = await fetch('/api/auth/authorize', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ redirectUri: undefined }),
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw new Error(`Authorization failed: ${response.statusText}`);
+        window.location.href = withBasePath('/api/auth/authorize');
       }
 
       // The backend will redirect, so we shouldn't reach here
@@ -96,7 +86,7 @@ export function useAuth(): UseAuthReturn {
     setError(null);
 
     try {
-      const response = await fetch('/api/auth/logout', {
+      const response = await fetch(withBasePath('/api/auth/logout'), {
         method: 'POST',
         credentials: 'include',
       });
@@ -109,7 +99,7 @@ export function useAuth(): UseAuthReturn {
 
       // Redirect to login page or home
       if (typeof window !== 'undefined') {
-        window.location.href = '/login';
+        window.location.href = withBasePath('/');
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Logout failed';

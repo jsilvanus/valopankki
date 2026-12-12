@@ -9,8 +9,9 @@ import type {
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
 import { isAuthenticated } from './auth.js';
+import { getBasePath } from './basePath.js';
 
-const API_BASE = import.meta.env.VITE_API_URL ?? '';
+const API_BASE = import.meta.env.VITE_API_URL ?? getBasePath();
 
 // Default auth header with superuser privileges to allow tenant control (dev/demo mode)
 export const MOCK_AUTH_HEADER =

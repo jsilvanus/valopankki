@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { handleOAuthCallback } from '../auth.js';
+import { withBasePath } from '../basePath.js';
 
 export const OAuthCallback: React.FC = () => {
   const [status, setStatus] = useState<'processing' | 'success' | 'error'>('processing');
@@ -24,7 +25,7 @@ export const OAuthCallback: React.FC = () => {
           setStatus('success');
           // Redirect to home page after successful login
           setTimeout(() => {
-            window.location.href = '/';
+            window.location.href = withBasePath('/');
           }, 500);
         } else {
           setStatus('error');
