@@ -35,11 +35,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
     setTimeout(() => setCopiedCanva(false), 2500);
   };
 
-  const handleDownloadVariant = (
-    name: string,
-    format: Asset['format'] | 'webp',
-    url?: string,
-  ) => {
+  const handleDownloadVariant = (name: string, format: Asset['format'] | 'webp', url?: string) => {
     const link = document.createElement('a');
     link.href = url || asset.originalDownloadUrl || asset.previewUrl || '';
     link.download = `${asset.title
