@@ -128,7 +128,8 @@ export const HallintaView: React.FC<HallintaViewProps> = ({ user, onTenantChange
         collectionId,
         connectionId,
         remoteCollectionRef,
-        remoteCollectionName,
+        remoteCollectionName:
+          remoteCollectionName.trim() || `ResourceSpace-kokoelma ${remoteCollectionRef}`,
         mode: linkMode,
       });
       await refreshResourceSpace();
@@ -334,6 +335,27 @@ export const HallintaView: React.FC<HallintaViewProps> = ({ user, onTenantChange
                   ))}
                 </div>
               )}
+
+              <div className="resourcespace-admin-form">
+                <h4>Etäkokoelma käsin</h4>
+                <input
+                  className="form-input"
+                  value={remoteCollectionRef}
+                  onChange={(event) => setRemoteCollectionRef(event.target.value.trim())}
+                  placeholder="Kokoelman ResourceSpace-ref (esim. 123)"
+                  inputMode="numeric"
+                />
+                <input
+                  className="form-input"
+                  value={remoteCollectionName}
+                  onChange={(event) => setRemoteCollectionName(event.target.value)}
+                  placeholder="Kokoelman nimi"
+                />
+                <small>
+                  Löydät ref-luvun osoitteen <code>ref=</code>- tai
+                  <code>collection=</code>-parametrista.
+                </small>
+              </div>
 
               {(remoteCollectionRef || collections.length > 0) && (
                 <div className="resourcespace-admin-form">
