@@ -16,6 +16,11 @@ import {
   Package,
 } from 'lucide-react';
 import { InfoDialog } from './InfoDialog.js';
+import {
+  fetchLiveResourceSpaceResources,
+  fetchResourceSpaceLinks,
+  type LiveResourceSpaceResource,
+} from '../api.js';
 
 interface MediaLibraryViewProps {
   assets: Asset[];
@@ -43,7 +48,30 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
+  const [liveResources, setLiveResources] = useState<LiveResourceSpaceResource[]>([]);
   const [collapsedCollections, setCollapsedCollections] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    let cancelled = false;
+    fetchResourceSpaceLinks()
+      .then(async (links) =>
+        Promise.all(
+          links
+            .filter((link) => link.mode === 'live')
+            .map((link) => fetchLiveResourceSpaceResources(link.id, debouncedSearchQuery, 0, 24)),
+        ),
+      )
+      .then((groups) => {
+        if (!cancelled) {
+          setLiveResources(groups.flatMap((group) => group.items));
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLiveResources([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeFilter, debouncedSearchQuery]);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -52,11 +80,46 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
     return () => window.clearTimeout(timeout);
   }, [searchQuery]);
   // Exclude personal-only assets from public parish library
-  const publicAssets = assets.filter((a) => !a.isPersonal);
+  const liveAssets: Asset[] = liveResources.map((resource) => ({
+    id: `live-resource-${resource.ref}`,
+    title: resource.title,
+    description: 'Live-linkki ResourceSpace-järjestelmään',
+    format:
+      resource.fileExtension === 'svg'
+        ? 'svg'
+        : resource.fileExtension === 'png'
+          ? 'png'
+          : resource.fileExtension === 'webp'
+            ? 'webp'
+            : 'jpeg',
+    kind: resource.fileExtension === 'svg' ? 'logo' : 'photo',
+    mimeType:
+      resource.fileExtension === 'svg'
+        ? 'image/svg+xml'
+        : resource.fileExtension === 'png'
+          ? 'image/png'
+          : 'image/jpeg',
+    fileName: `${resource.title}.${resource.fileExtension || 'jpg'}`,
+    fileSizeBytes: '0',
+    isBrandAsset: false,
+    isPersonal: false,
+    tags: ['live-resource-space'],
+    status: 'published',
+    createdAt: new Date().toISOString(),
+    previewUrl: resource.previewUrl,
+  }));
+  const publicAssets = [...assets.filter((a) => !a.isPersonal), ...liveAssets];
   const manuallyGroupedIds = new Set(
     collections.flatMap((collection) => collection.assetIds || []),
   );
   const automaticCollections: Collection[] = [
+    {
+      id: 'auto-live-resourcespace',
+      name: 'Live ResourceSpace',
+      type: 'curated',
+      description: 'Suoraan etä-ResourceSpacen live-linkkien kautta haettavat aineistot.',
+      assetIds: liveAssets.map((asset) => asset.id),
+    },
     {
       id: 'auto-logos',
       name: 'Logot',
@@ -137,6 +200,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
 
   // Filter single asset against query and format
   const filterAsset = (asset: Asset) => {
+    if (activeFilter === 'live' && !asset.tags.includes('live-resource-space')) return false;
     if (activeFilter === 'svg' && asset.format !== 'svg') return false;
     if (activeFilter === 'png' && asset.format !== 'png') return false;
     if (
@@ -302,6 +366,7 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                   ['png', 'Läpinäkyvät (PNG)'],
                   ['photo', 'Valokuvat (JPEG/WebP)'],
                   ['symbol', 'Symbolit ja ikonit'],
+                  ['live', 'Live ResourceSpace'],
                 ] as [FilterCategory, string][]
               ).map(([filter, label]) => (
                 <button

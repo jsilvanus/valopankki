@@ -6,6 +6,7 @@ import type {
   NotificationHook,
   NotificationDelivery,
   PersonalGroup,
+  Collection,
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
 import { isAuthenticated } from './auth.js';
@@ -449,6 +450,151 @@ export async function syncChurchResources(): Promise<{
     success: data.success === true,
     resourceCount: typeof data.resourceCount === 'number' ? data.resourceCount : null,
   };
+}
+
+export interface ResourceSpaceConnectionApi {
+  id: string;
+  name: string;
+  baseUrl: string;
+  authType: 'public' | 'api_key' | 'password';
+  username: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+}
+
+export interface ResourceSpaceCollectionApi {
+  ref: string;
+  name: string;
+  description?: string;
+  public: boolean;
+}
+
+export interface ResourceSpaceLinkApi {
+  id: string;
+  collectionId: string;
+  connectionId: string;
+  remoteCollectionRef: string;
+  remoteCollectionName: string;
+  mode: 'snapshot' | 'live';
+  enabled: boolean;
+  syncStatus: string;
+  syncError: string | null;
+  lastSyncAt: string | null;
+  collection: { id: string; name: string };
+  connection: { id: string; name: string; baseUrl: string; authType: string };
+}
+
+async function resourceSpaceRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(`${API_BASE}/api/v1/collections/resource-space${path}`, {
+    ...init,
+    headers: getHeaders({
+      Accept: 'application/json',
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+    }),
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(typeof data.error === 'string' ? data.error : `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export async function fetchResourceSpaceConnections(): Promise<ResourceSpaceConnectionApi[]> {
+  return await resourceSpaceRequest('/connections');
+}
+
+export async function createResourceSpaceConnection(input: {
+  name: string;
+  baseUrl: string;
+  authType: 'public' | 'api_key' | 'password';
+  username?: string;
+  secret?: string;
+}): Promise<ResourceSpaceConnectionApi> {
+  return await resourceSpaceRequest('/connections', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function testResourceSpaceConnection(id: string): Promise<{ success: boolean }> {
+  return await resourceSpaceRequest(`/connections/${encodeURIComponent(id)}/test`, {
+    method: 'POST',
+  });
+}
+
+export async function fetchResourceSpaceCollections(
+  id: string,
+  search = '',
+): Promise<ResourceSpaceCollectionApi[]> {
+  const suffix = search ? `?search=${encodeURIComponent(search)}` : '';
+  return await resourceSpaceRequest(`/connections/${encodeURIComponent(id)}/collections${suffix}`);
+}
+
+export async function fetchValopankkiCollections(): Promise<Collection[]> {
+  const res = await fetch(`${API_BASE}/api/v1/collections`, {
+    headers: getHeaders({ Accept: 'application/json' }),
+    credentials: 'include',
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return await res.json();
+}
+
+export async function createResourceSpaceLink(input: {
+  collectionId: string;
+  connectionId: string;
+  remoteCollectionRef: string;
+  remoteCollectionName: string;
+  mode: 'snapshot' | 'live';
+}): Promise<ResourceSpaceLinkApi> {
+  return await resourceSpaceRequest('/links', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchResourceSpaceLinks(): Promise<ResourceSpaceLinkApi[]> {
+  return await resourceSpaceRequest('/links');
+}
+
+export async function syncResourceSpaceLink(id: string): Promise<{
+  success: boolean;
+  imported: number;
+  updated: number;
+  archived: number;
+  remoteCount: number;
+}> {
+  return await resourceSpaceRequest(`/links/${encodeURIComponent(id)}/sync`, {
+    method: 'POST',
+  });
+}
+
+export async function deleteResourceSpaceLink(id: string): Promise<void> {
+  await resourceSpaceRequest(`/links/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export interface LiveResourceSpaceResource {
+  ref: string;
+  title: string;
+  fileExtension?: string;
+  previewUrl: string;
+  data: Record<string, unknown>;
+}
+
+export async function fetchLiveResourceSpaceResources(
+  linkId: string,
+  search = '',
+  start = 0,
+  rows = 24,
+): Promise<{ items: LiveResourceSpaceResource[]; start: number; rows: number }> {
+  const params = new URLSearchParams({
+    start: String(start),
+    rows: String(rows),
+  });
+  if (search) params.set('search', search);
+  return await resourceSpaceRequest(
+    `/live/${encodeURIComponent(linkId)}/resources?${params.toString()}`,
+  );
 }
 
 export async function fetchPersonalGroups(): Promise<PersonalGroup[]> {

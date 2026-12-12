@@ -159,4 +159,4 @@ export interface NotificationDelivery {
   };
 }
 
-export type FilterCategory = 'all' | 'svg' | 'png' | 'photo' | 'symbol';
+export type FilterCategory = 'all' | 'svg' | 'png' | 'photo' | 'symbol' | 'live';

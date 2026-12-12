@@ -21,6 +21,8 @@ model Organization {
   usageLogs   AssetUsageLog[]
   notificationHooks      NotificationHook[]
   notificationDeliveries NotificationDelivery[]
+  resourceSpaceConnections ResourceSpaceConnection[]
+  resourceSpaceLinks       ResourceSpaceLink[]
 
   @@map("organizations")
 }
@@ -88,8 +90,57 @@ model Collection {
   organization Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner        User?             @relation(fields: [ownerId], references: [id], onDelete: SetNull)
   assets       CollectionAsset[]
+  resourceSpaceLinks ResourceSpaceLink[]
 
   @@map("collections")
+}
+
+model ResourceSpaceConnection {
+  id                 String   @id @default(uuid()) @db.Uuid
+  orgId              String   @map("org_id") @db.Uuid
+  name               String
+  baseUrl            String   @map("base_url")
+  authType           String   @map("auth_type") // public, api_key, password
+  username           String?
+  credentialCiphertext String? @map("credential_ciphertext")
+  credentialIv       String?  @map("credential_iv")
+  credentialTag      String?  @map("credential_tag")
+  passwordVerifier   String?  @map("password_verifier")
+  keyVersion         Int      @default(1) @map("key_version")
+  verifiedAt         DateTime? @map("verified_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  links        ResourceSpaceLink[]
+
+  @@unique([orgId, name])
+  @@map("resource_space_connections")
+}
+
+model ResourceSpaceLink {
+  id                   String   @id @default(uuid()) @db.Uuid
+  orgId                String   @map("org_id") @db.Uuid
+  collectionId         String   @map("collection_id") @db.Uuid
+  connectionId         String   @map("connection_id") @db.Uuid
+  remoteCollectionRef  String   @map("remote_collection_ref")
+  remoteCollectionName String   @map("remote_collection_name")
+  mode                 String   @default("snapshot") // snapshot, live
+  enabled              Boolean  @default(true)
+  lastSyncAt           DateTime? @map("last_sync_at")
+  syncStatus           String   @default("never") // never, syncing, success, failed
+  syncError            String?  @map("sync_error")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  connection   ResourceSpaceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  assets       Asset[]
+
+  @@unique([orgId, collectionId, connectionId, remoteCollectionRef])
+  @@index([orgId, mode])
+  @@map("resource_space_links")
 }
 
 model Asset {
@@ -124,6 +175,10 @@ model Asset {
   sequenceNumber String?  @map("sequence_number")
   deletedAt      DateTime? @map("deleted_at")
   retentionHours Int?     @map("retention_hours")
+  resourceSpaceRef       String? @map("resource_space_ref")
+  resourceSpaceChecksum  String? @map("resource_space_checksum")
+  resourceSpaceUpdatedAt DateTime? @map("resource_space_updated_at")
+  resourceSpaceLinkId    String? @map("resource_space_link_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at")
   updatedAt      DateTime @updatedAt @map("updated_at")
 
@@ -134,6 +189,7 @@ model Asset {
   variants       AssetVariant[]
   collections    CollectionAsset[]
   usageLogs      AssetUsageLog[]
+  resourceSpaceLink ResourceSpaceLink? @relation(fields: [resourceSpaceLinkId], references: [id], onDelete: SetNull)
 
   @@index([orgId, status])
   @@index([orgId, isBrandAsset])
