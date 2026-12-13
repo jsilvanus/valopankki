@@ -233,7 +233,15 @@ async function fetchJson(url: URL, timeoutMs = 15_000): Promise<unknown> {
   if (!response.ok) {
     throw new Error(`ResourceSpace returned HTTP ${response.status}`);
   }
-  return await response.json();
+  const payload: unknown = await response.json();
+  // RS reports API errors as a JSON object with an "error" member; do not treat them as empty results.
+  if (payload && typeof payload === 'object' && !Array.isArray(payload) && 'error' in payload) {
+    const detail = (payload as { error?: { detail?: unknown } }).error?.detail;
+    throw new Error(
+      typeof detail === 'string' ? `ResourceSpace API error: ${detail}` : 'ResourceSpace API error',
+    );
+  }
+  return payload;
 }
 
 async function fetchPublicPage(url: URL, timeoutMs = 15_000): Promise<string> {
@@ -247,7 +255,19 @@ async function fetchPublicPage(url: URL, timeoutMs = 15_000): Promise<string> {
   if (!response.ok) {
     throw new Error(`ResourceSpace returned HTTP ${response.status}`);
   }
-  return await response.text();
+  const body = await response.text();
+  if (body.includes('browser_check_cookie')) {
+    // The instance answers anonymous non-browser clients with a JavaScript browser
+    // check. We do not solve it: anonymous server access needs a service API key.
+    throw new ResourceSpaceAccessError(
+      'ResourceSpace requires a browser check for anonymous access. Server-side access needs a service API key from the instance administrators.',
+    );
+  }
+  return body;
+}
+
+export class ResourceSpaceAccessError extends Error {
+  readonly code = 'RESOURCE_SPACE_ACCESS_REQUIRED';
 }
 
 export class ResourceSpaceClient {
@@ -378,7 +398,8 @@ export class ResourceSpaceClient {
             });
           }
           return resources;
-        } catch {
+        } catch (error) {
+          if (error instanceof ResourceSpaceAccessError) throw error;
           return [];
         }
       }
