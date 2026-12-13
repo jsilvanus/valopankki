@@ -181,6 +181,46 @@ function apiUrl(baseUrl: URL, params: Record<string, string>): URL {
   return url;
 }
 
+/**
+ * Builds a ResourceSpace API URL whose signature matches the bytes sent.
+ *
+ * RS checks `sign = sha256(key + QUERY_STRING)`, where QUERY_STRING is the raw
+ * query as received (minus sign/authmode). We therefore serialise the pairs
+ * exactly once with URLSearchParams (form encoding, as PHP's http_build_query
+ * does), hash that same string, and append sign and authmode last. Empty values
+ * are kept, because RS hashes them too.
+ */
+export function buildSignedApiUrl(
+  baseUrl: URL,
+  pairs: ReadonlyArray<readonly [string, string]>,
+  key: string,
+  authmode: 'userkey' | 'sessionkey',
+): URL {
+  const query = new URLSearchParams(pairs as [string, string][]).toString();
+  const sign = createHash('sha256').update(`${key}${query}`).digest('hex');
+  const url = new URL(baseUrl.href);
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/api/`.replace(/^\/{2,}/, '/');
+  url.search = `${query}&sign=${sign}&authmode=${authmode}`;
+  return url;
+}
+
+/**
+ * do_search parameters as documented for ResourceSpace (API reference, do_search).
+ * fetchrows "offset,limit" returns {total, data} (structured form), which
+ * normalizeResources() already reads from `data`.
+ */
+export function doSearchParams(search: string, start: number, rows: number): Record<string, string> {
+  return {
+    function: 'do_search',
+    search,
+    restypes: '',
+    order_by: 'date',
+    archive: '0',
+    sort: 'desc',
+    fetchrows: `${Math.max(0, Math.trunc(start))},${Math.max(1, Math.trunc(rows))}`,
+  };
+}
+
 async function fetchJson(url: URL, timeoutMs = 15_000): Promise<unknown> {
   const response = await fetch(url, {
     headers: { Accept: 'application/json' },
@@ -236,38 +276,22 @@ export class ResourceSpaceClient {
 
     if (this.authType === 'api_key') {
       if (!this.credentials?.username) throw new Error('ResourceSpace username is missing');
-      const queryParams = {
-        user: this.credentials.username,
-        ...params,
-      };
-      const query = Object.entries(queryParams)
-        .filter(([, value]) => value !== '')
-        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-        .join('&');
-      const sign = createHash('sha256').update(`${this.credentials.secret}${query}`).digest('hex');
-      const url = apiUrl(this.baseUrl, {
-        ...queryParams,
-        sign,
-        authmode: 'userkey',
-      });
+      const url = buildSignedApiUrl(
+        this.baseUrl,
+        [['user', this.credentials.username], ...Object.entries(params)],
+        this.credentials.secret,
+        'userkey',
+      );
       return await fetchJson(url);
     }
 
     const login = await this.loginPassword();
-    const queryParams = {
-      user: login.username,
-      ...params,
-    };
-    const query = Object.entries(queryParams)
-      .filter(([, value]) => value !== '')
-      .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
-      .join('&');
-    const sign = createHash('sha256').update(`${login.sessionKey}${query}`).digest('hex');
-    const url = apiUrl(this.baseUrl, {
-      ...queryParams,
-      sign,
-      authmode: 'sessionkey',
-    });
+    const url = buildSignedApiUrl(
+      this.baseUrl,
+      [['user', login.username], ...Object.entries(params)],
+      login.sessionKey,
+      'sessionkey',
+    );
     return await fetchJson(url);
   }
 
@@ -328,17 +352,7 @@ export class ResourceSpaceClient {
       .join(' ');
     if (this.authType === 'public') {
       try {
-        const result = await this.signedRequest({
-          function: 'do_search',
-          search: combinedSearch,
-          restypes: '',
-          order_by: 'date',
-          sort: 'DESC',
-          archive: '0',
-          rows: String(rows),
-          start: String(start),
-          fetch_field: '8',
-        });
+        const result = await this.signedRequest(doSearchParams(combinedSearch, start, rows));
         return normalizeResources(result);
       } catch {
         const searchPage = new URL(`${this.baseUrl.href}/pages/search.php`);
@@ -366,17 +380,7 @@ export class ResourceSpaceClient {
       }
     }
 
-    const result = await this.signedRequest({
-      function: 'do_search',
-      search: combinedSearch,
-      restypes: '',
-      order_by: 'date',
-      sort: 'DESC',
-      archive: '0',
-      rows: String(rows),
-      start: String(start),
-      fetch_field: '8',
-    });
+    const result = await this.signedRequest(doSearchParams(combinedSearch, start, rows));
     return normalizeResources(result);
   }
 
@@ -384,7 +388,6 @@ export class ResourceSpaceClient {
     const result = await this.signedRequest({
       function: 'get_resource_path',
       ref,
-      getfilepath: 'false',
       size,
       generate: '1',
     });
