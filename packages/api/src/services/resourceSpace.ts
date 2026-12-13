@@ -209,7 +209,11 @@ export function buildSignedApiUrl(
  * fetchrows "offset,limit" returns {total, data} (structured form), which
  * normalizeResources() already reads from `data`.
  */
-export function doSearchParams(search: string, start: number, rows: number): Record<string, string> {
+export function doSearchParams(
+  search: string,
+  start: number,
+  rows: number,
+): Record<string, string> {
   return {
     function: 'do_search',
     search,

@@ -27,9 +27,13 @@ describe('ResourceSpace request signing', () => {
       key,
       'userkey',
     );
-    const expected = createHash('sha256').update(`${key}user=admin&function=do_search&search=cat`).digest('hex');
+    const expected = createHash('sha256')
+      .update(`${key}user=admin&function=do_search&search=cat`)
+      .digest('hex');
     expect(url.pathname).toBe('/api/');
-    expect(url.search).toBe(`?user=admin&function=do_search&search=cat&sign=${expected}&authmode=userkey`);
+    expect(url.search).toBe(
+      `?user=admin&function=do_search&search=cat&sign=${expected}&authmode=userkey`,
+    );
   });
 
   it('signs exactly the bytes sent when values contain spaces and "!" (collection search)', () => {
@@ -61,14 +65,30 @@ describe('ResourceSpace request signing', () => {
   });
 
   it('puts sign and authmode last, with authmode the final parameter', () => {
-    const url = buildSignedApiUrl(base, [['user', 'u'], ['function', 'get_user_collections']], 'k', 'sessionkey');
-    const names = url.search.slice(1).split('&').map((p) => p.split('=')[0]);
+    const url = buildSignedApiUrl(
+      base,
+      [
+        ['user', 'u'],
+        ['function', 'get_user_collections'],
+      ],
+      'k',
+      'sessionkey',
+    );
+    const names = url.search
+      .slice(1)
+      .split('&')
+      .map((p) => p.split('=')[0]);
     expect(names.slice(-2)).toEqual(['sign', 'authmode']);
     expect(url.searchParams.get('authmode')).toBe('sessionkey');
   });
 
   it('keeps the api path under a sub-directory install', () => {
-    const url = buildSignedApiUrl(new URL('https://example.org/rs/'), [['user', 'u']], 'k', 'userkey');
+    const url = buildSignedApiUrl(
+      new URL('https://example.org/rs/'),
+      [['user', 'u']],
+      'k',
+      'userkey',
+    );
     expect(url.pathname).toBe('/rs/api/');
   });
 });
