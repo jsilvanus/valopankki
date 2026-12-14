@@ -47,3 +47,52 @@ describe('startValopankkiDiscovery failures', () => {
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('bad secret'));
   });
 });
+
+describe('startValopankkiDiscovery names', () => {
+  it('registers "service (organization)" and the Mediakirjasto export target', async () => {
+    const { startServiceDiscovery } = await import('@tunnus/discovery');
+    const start = vi.fn(async () => {});
+    vi.mocked(startServiceDiscovery).mockImplementationOnce(async () => ({ start }) as never);
+
+    const handle = await startValopankkiDiscovery(
+      {
+        DISCOVERY_ENABLED: 'true',
+        TUNNUS_CLIENT_ID: 'valopankki-discovery',
+        TUNNUS_CLIENT_SECRET: 'secret',
+        PUBLIC_URL: 'https://valopankki.example.org',
+      },
+      { info: vi.fn(), warn: vi.fn() },
+    );
+    expect(handle).not.toBeNull();
+
+    const options = vi.mocked(startServiceDiscovery).mock.calls.at(-1)![0] as {
+      service: { name: string; metadata: { export_targets: { name: string }[] } };
+    };
+    expect(options.service.name).toBe('Valopankki (Riihimäen seurakunta)');
+    expect(options.service.metadata.export_targets[0].name).toBe(
+      'Valopankki - Mediakirjasto (Riihimäen seurakunta)',
+    );
+  });
+
+  it('uses DISCOVERY_ORGANIZATION for the parish in both names', async () => {
+    const { startServiceDiscovery } = await import('@tunnus/discovery');
+    vi.mocked(startServiceDiscovery).mockImplementationOnce(
+      async () => ({ start: async () => {} }) as never,
+    );
+
+    await startValopankkiDiscovery(
+      {
+        DISCOVERY_ENABLED: 'true',
+        DISCOVERY_ORGANIZATION: 'Nuorisotyö',
+        TUNNUS_CLIENT_ID: 'valopankki-discovery',
+        TUNNUS_CLIENT_SECRET: 'secret',
+        PUBLIC_URL: 'https://valopankki.example.org',
+      },
+      { info: vi.fn(), warn: vi.fn() },
+    );
+    const options = vi.mocked(startServiceDiscovery).mock.calls.at(-1)![0] as {
+      service: { name: string };
+    };
+    expect(options.service.name).toBe('Valopankki (Nuorisotyö)');
+  });
+});
