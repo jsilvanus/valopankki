@@ -1,6 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import Fastify from 'fastify';
-import { parseValopankkiGroup, evaluateAccess, requireAuth } from './auth.js';
+import {
+  parseValopankkiGroup,
+  evaluateAccess,
+  parishSlugsFromRights,
+  requireAuth,
+} from './auth.js';
 
 describe('Tunnus OIDC Authentication & Rights Management', () => {
   it('parses parish-scoped and global valopankki groups accurately', () => {
@@ -96,5 +101,39 @@ describe('Tunnus OIDC Authentication & Rights Management', () => {
       headers: { authorization: `Bearer ${restrictedToken}` },
     });
     expect(resRestricted.statusCode).toBe(403);
+  });
+});
+
+describe('Parish scoping helpers', () => {
+  it('lists only parishes with viewer-or-above rights, leaving universal rights out', () => {
+    const rights = [
+      { parish: 'riihimaki', collection: 'brand', level: 'viewer' as const },
+      { parish: 'helsinki', collection: 'all', level: 'editor' as const },
+      { parish: null, collection: 'general', level: 'admin' as const },
+      { parish: 'riihimaki', collection: 'photos', level: 'user' as const },
+    ];
+    expect(parishSlugsFromRights(rights)).toEqual(['helsinki', 'riihimaki']);
+    expect(parishSlugsFromRights([])).toEqual([]);
+  });
+
+  it("matches any collection for the '*' target, within the parish", () => {
+    const rights = [{ parish: 'riihimaki', collection: 'brand', level: 'viewer' as const }];
+    expect(evaluateAccess(rights, 'riihimaki', '*', 'viewer')).toBe(true);
+    expect(evaluateAccess(rights, 'tampere', '*', 'viewer')).toBe(false);
+  });
+
+  it('does not let an admin right in one parish open another parish', async () => {
+    const app = Fastify();
+    app.get('/protected', { preHandler: [requireAuth('all', 'viewer')] }, async () => ({
+      ok: true,
+    }));
+    const token =
+      'mock:sub-789:admin@riihimaenseurakunta.fi:Admin:parish/helsinki/valopankki-all-admin';
+    const res = await app.inject({
+      method: 'GET',
+      url: '/protected',
+      headers: { authorization: `Bearer ${token}`, 'x-parish-slug': 'riihimaki' },
+    });
+    expect(res.statusCode).toBe(403);
   });
 });
