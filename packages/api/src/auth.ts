@@ -85,7 +85,9 @@ export function evaluateAccess(
 
     // Collection match: 'all' covers all collections, otherwise exact match
     const collectionMatches =
-      r.collection === 'all' || r.collection.toLowerCase() === targetCollection.toLowerCase();
+      targetCollection === '*' ||
+      r.collection === 'all' ||
+      r.collection.toLowerCase() === targetCollection.toLowerCase();
     if (!collectionMatches) continue;
 
     // Check level rank
@@ -95,6 +97,21 @@ export function evaluateAccess(
   }
 
   return false;
+}
+
+/**
+ * Parish slugs the rights grant at viewer level or above, in any collection.
+ * Universal rights (no parish) name no parish and are left out, so they never widen
+ * the list. Callers must not treat the result as access to every collection.
+ */
+export function parishSlugsFromRights(rights: ValopankkiRight[]): string[] {
+  const slugs = new Set<string>();
+  for (const r of rights) {
+    if (r.parish && RIGHTS_LEVEL_RANK[r.level] >= RIGHTS_LEVEL_RANK.viewer) {
+      slugs.add(r.parish.toLowerCase());
+    }
+  }
+  return [...slugs].sort();
 }
 
 type RemoteJwks = ReturnType<typeof createRemoteJWKSet>;
@@ -201,6 +218,19 @@ export async function verifyTunnusToken(
  * Fastify preHandler hook to enforce Tunnus OIDC authentication
  */
 export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'viewer') {
+  return authenticateWith(minCollection, minLevel, true);
+}
+
+/**
+ * Authenticates a Tunnus token without requiring any rights. For endpoints that answer
+ * from the caller's own rights (for example `GET /api/v1/parishes/mine`), an empty answer
+ * is the right result for a user with no rights.
+ */
+export function requireAuthenticated() {
+  return authenticateWith('*', 'viewer', false);
+}
+
+function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce: boolean) {
   return async function authenticate(request: FastifyRequest, reply: FastifyReply) {
     const authHeader = request.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -231,10 +261,12 @@ export function requireAuth(minCollection = 'all', minLevel: RightsLevel = 'view
         parishSlug = found?.parish || 'riihimaki';
       }
 
-      // Check if user has required level (superusers always have full access)
+      // Check if user has required level (superusers always have full access).
+      // Fails closed: no matching right, in this parish, is a 403, whatever other rights the
+      // user holds. An admin right in one parish is not admin rights in another.
       const hasAccess =
         isSuperuser || evaluateAccess(parsedRights, parishSlug, minCollection, minLevel);
-      if (!hasAccess && parsedRights.length > 0 && !parsedRights.some((r) => r.level === 'admin')) {
+      if (enforce && !hasAccess) {
         return reply.status(403).send({
           statusCode: 403,
           error: 'Forbidden',

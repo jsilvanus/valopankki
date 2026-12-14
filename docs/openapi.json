@@ -868,6 +868,22 @@
           }
         }
       }
+    },
+    "/api/v1/parishes/mine": {
+      "get": {
+        "description": "Parishes the caller has rights in (slug and name). Use the slug as the X-Parish-Slug header.",
+        "tags": ["Parishes"],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
     }
   },
   "servers": [
