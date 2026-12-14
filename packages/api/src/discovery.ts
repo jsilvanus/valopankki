@@ -68,6 +68,7 @@ export async function startValopankkiDiscovery(
             {
               id: 'valopankki-library',
               name: exportTargetName,
+              description: 'Mediakirjasto',
               category: 'valopankki',
               url: `${endpointUrl}/api/canva/v1`,
               auth: { type: 'oidc' },
