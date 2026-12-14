@@ -20,6 +20,7 @@ import { personalRoutes } from './routes/personal.js';
 import { mountMcpHttp } from './mcp/http.js';
 import { registerAuthRoutes } from './routes/auth.js';
 import { createOIDCService } from './services/oidcService.js';
+import { loggerOptions, registerMetrics } from './observability.js';
 
 export async function buildApp(): Promise<FastifyInstance> {
   const rawDomainPath = (process.env.DOMAIN_PATH || '/').trim();
@@ -27,7 +28,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   const apiPrefix = domainPath === '/' ? '' : domainPath;
 
   const app = Fastify({
-    logger: false,
+    logger: loggerOptions(),
     rewriteUrl: (req) => {
       const url = req.url || '/';
       if (
@@ -40,6 +41,9 @@ export async function buildApp(): Promise<FastifyInstance> {
       return url;
     },
   });
+
+  // 0. Request metrics and GET /metrics (bearer-token gated, see observability.ts)
+  registerMetrics(app);
 
   // 1. CORS for Canva iframes and Web UI
   await app.register(cors, {
