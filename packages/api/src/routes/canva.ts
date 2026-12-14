@@ -351,6 +351,68 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
+  // POST /api/canva/v1/collections — create a shared collection by name (editor and up).
+  // The collection is created in the caller's parish (orgId from the validated parish right).
+  app.post(
+    '/collections',
+    {
+      preHandler: [requireAuth('all', 'editor')],
+      schema: {
+        description:
+          'Create a shared collection in the caller parish. Returns 409 with the existing collection when the name is already used (case-insensitive).',
+        tags: ['Canva API'],
+        body: {
+          type: 'object',
+          required: ['name'],
+          properties: {
+            name: { type: 'string', minLength: 1, maxLength: 120 },
+            description: { type: 'string', maxLength: 500 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const body = request.body as { name?: string; description?: string };
+      const name = body.name?.trim() ?? '';
+      if (!name) {
+        return reply.status(400).send({
+          error: 'Collection name is required',
+          code: 'INVALID_COLLECTION_NAME',
+        });
+      }
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const duplicate = await tx.collection.findFirst({
+          where: {
+            orgId: auth.orgId,
+            name: { equals: name, mode: 'insensitive' },
+          },
+          select: { id: true, name: true, type: true, isPrivate: true },
+        });
+        if (duplicate) {
+          return reply.status(409).send({
+            error: 'A collection with this name already exists',
+            code: 'COLLECTION_NAME_TAKEN',
+            collection: duplicate,
+          });
+        }
+
+        const created = await tx.collection.create({
+          data: {
+            orgId: auth.orgId,
+            name,
+            type: 'curated',
+            isPrivate: false,
+            description: body.description?.trim() || null,
+          },
+          select: { id: true, name: true, type: true, isPrivate: true, description: true },
+        });
+        return reply.status(201).send(created);
+      });
+    },
+  );
+
   // 2. GET /api/canva/v1/collections
   app.get(
     '/collections',

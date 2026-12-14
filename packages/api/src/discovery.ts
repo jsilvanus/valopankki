@@ -17,7 +17,11 @@ export interface DiscoveryEnv {
   TUNNUS_CLIENT_SECRET?: string;
   PUBLIC_URL?: string;
   DISCOVERY_VENUE?: string;
+  DISCOVERY_ORGANIZATION?: string;
 }
+
+/** Parish shown in the discovery list when DISCOVERY_ORGANIZATION is not set. */
+export const DEFAULT_DISCOVERY_ORGANIZATION = 'Riihimäen seurakunta';
 
 function isTrue(value: string | undefined): boolean {
   return ['1', 'true', 'yes', 'on'].includes((value ?? '').trim().toLowerCase());
@@ -39,6 +43,11 @@ export async function startValopankkiDiscovery(
     return null;
   }
 
+  const organization = env.DISCOVERY_ORGANIZATION?.trim() || DEFAULT_DISCOVERY_ORGANIZATION;
+  // Discovery shows "service (organization)"; the export target is the library inside it.
+  const serviceName = `Valopankki (${organization})`;
+  const exportTargetName = `Valopankki - Mediakirjasto (${organization})`;
+
   let client: Awaited<ReturnType<typeof startServiceDiscovery>>;
   try {
     client = await startServiceDiscovery({
@@ -47,17 +56,18 @@ export async function startValopankkiDiscovery(
       clientSecret,
       service: {
         id: 'valopankki',
-        name: 'Valopankki',
+        name: serviceName,
         type: 'valopankki',
         venue: env.DISCOVERY_VENUE?.trim() || 'parish-wide',
         endpointUrl,
         auth: { type: 'oidc' },
         capabilities: ['asset_library', 'media_bank', 'export_target'],
         metadata: {
+          organization,
           export_targets: [
             {
               id: 'valopankki-library',
-              name: 'Valopankki',
+              name: exportTargetName,
               category: 'valopankki',
               url: `${endpointUrl}/api/canva/v1`,
               auth: { type: 'oidc' },

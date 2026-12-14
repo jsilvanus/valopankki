@@ -131,6 +131,23 @@ Authorization: Bearer <token>
 
 ---
 
+### 3.2a `POST /api/canva/v1/collections` (Create a Collection by Name)
+
+Creates a shared (non-private) collection in the caller's parish. Requires the `editor` right in that parish. The parish comes from the caller's validated rights, never from the request body.
+
+- `201 Created` with `{ id, name, type: "curated", isPrivate: false, description }`.
+- `409 Conflict` with `code: "COLLECTION_NAME_TAKEN"` and the existing `collection` when the name is already used in the parish (case-insensitive). Pick the existing one instead of retrying.
+- `400` for a blank name.
+- `403` for a caller without an editor right in the parish.
+
+```http
+POST /api/canva/v1/collections HTTP/1.1
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{ "name": "Pääsiäisen kuvat 2027", "description": "Valokuvat pääsiäiskirkkoon" }
+```
+
 ### 3.3 `GET /api/canva/v1/assets`
 
 Searches and lists assets for display in Canva's sidebar media grid.
