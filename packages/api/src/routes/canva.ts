@@ -351,15 +351,16 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
-  // POST /api/canva/v1/collections — create a shared collection by name (editor and up).
-  // The collection is created in the caller's parish (orgId from the validated parish right).
+  // POST /api/canva/v1/collections — create a collection by name in the caller's parish.
+  // Shared (default) needs the editor right. isPrivate: true makes it visible only to the caller
+  // and needs only the viewer right the whole plugin already requires.
   app.post(
     '/collections',
     {
-      preHandler: [requireAuth('all', 'editor')],
+      preHandler: [requireAuth('all', 'viewer')],
       schema: {
         description:
-          'Create a shared collection in the caller parish. Returns 409 with the existing collection when the name is already used (case-insensitive).',
+          'Create a collection in the caller parish. isPrivate true makes it visible only to the caller. Returns 409 with the existing collection when a name the caller can see is already used (case-insensitive).',
         tags: ['Canva API'],
         body: {
           type: 'object',
@@ -367,14 +368,22 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           properties: {
             name: { type: 'string', minLength: 1, maxLength: 120 },
             description: { type: 'string', maxLength: 500 },
+            isPrivate: { type: 'boolean', default: false },
           },
         },
       },
     },
     async (request, reply) => {
       const auth = request.auth!;
-      const body = request.body as { name?: string; description?: string };
+      const body = request.body as { name?: string; description?: string; isPrivate?: boolean };
+      const isPrivate = body.isPrivate === true;
       const name = body.name?.trim() ?? '';
+      if (!isPrivate && !auth.canAccess('all', 'editor')) {
+        return reply.status(403).send({
+          error: 'Shared collections need the editor right in this parish',
+          code: 'INSUFFICIENT_RIGHTS',
+        });
+      }
       if (!name) {
         return reply.status(400).send({
           error: 'Collection name is required',
@@ -383,10 +392,12 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       return await withTenant(auth.orgId, async (tx) => {
+        // Names clash only with what the caller can see: shared collections, and their own private ones.
         const duplicate = await tx.collection.findFirst({
           where: {
             orgId: auth.orgId,
             name: { equals: name, mode: 'insensitive' },
+            OR: [{ isPrivate: false }, { isPrivate: true, ownerId: auth.userId }],
           },
           select: { id: true, name: true, type: true, isPrivate: true },
         });
@@ -401,9 +412,10 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         const created = await tx.collection.create({
           data: {
             orgId: auth.orgId,
+            ownerId: isPrivate ? auth.userId : null,
             name,
             type: 'curated',
-            isPrivate: false,
+            isPrivate,
             description: body.description?.trim() || null,
           },
           select: { id: true, name: true, type: true, isPrivate: true, description: true },

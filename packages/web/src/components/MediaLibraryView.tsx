@@ -32,6 +32,7 @@ interface MediaLibraryViewProps {
   onToggleViewMode: (mode: LibraryViewMode) => void;
   onExportValoBundle: (assets: Asset[], title: string) => void;
   onEditCollectionName: (collectionId: string, newName: string) => void;
+  onCreateCollection: (input: { name: string; isPrivate: boolean }) => Promise<void>;
 }
 
 export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
@@ -43,8 +44,14 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   onToggleViewMode,
   onExportValoBundle,
   onEditCollectionName,
+  onCreateCollection,
 }) => {
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('all');
+  const [newCollectionOpen, setNewCollectionOpen] = useState(false);
+  const [newCollectionName, setNewCollectionName] = useState('');
+  const [newCollectionPrivate, setNewCollectionPrivate] = useState(false);
+  const [newCollectionBusy, setNewCollectionBusy] = useState(false);
+  const [newCollectionError, setNewCollectionError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [filterDialogOpen, setFilterDialogOpen] = useState(false);
@@ -261,6 +268,16 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
         </div>
 
         <div className="header-action-pills">
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setNewCollectionOpen((open) => !open)}
+            aria-expanded={newCollectionOpen}
+          >
+            <Folder size={15} />
+            <span className="desktop-label">+ Uusi kokoelma</span>
+          </button>
+
           {/* Quick .valo bundle export of entire visible library */}
           <button
             type="button"
@@ -399,6 +416,68 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
         </div>
       )}
 
+      {newCollectionOpen && (
+        <form
+          className="new-collection-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const name = newCollectionName.trim();
+            if (!name) {
+              setNewCollectionError('Anna kokoelmalle nimi.');
+              return;
+            }
+            setNewCollectionBusy(true);
+            setNewCollectionError(null);
+            try {
+              await onCreateCollection({ name, isPrivate: newCollectionPrivate });
+              setNewCollectionName('');
+              setNewCollectionPrivate(false);
+              setNewCollectionOpen(false);
+            } catch (err: unknown) {
+              setNewCollectionError(err instanceof Error ? err.message : String(err));
+            } finally {
+              setNewCollectionBusy(false);
+            }
+          }}
+        >
+          <label className="new-collection-field">
+            <span>Kokoelman nimi</span>
+            <input
+              type="text"
+              value={newCollectionName}
+              maxLength={120}
+              onChange={(e) => setNewCollectionName(e.target.value)}
+              autoFocus
+            />
+          </label>
+          <label className="new-collection-private">
+            <input
+              type="checkbox"
+              checked={newCollectionPrivate}
+              onChange={(e) => setNewCollectionPrivate(e.target.checked)}
+            />
+            <span>Yksityinen (näkyy vain minulle)</span>
+          </label>
+          {newCollectionError && (
+            <p className="new-collection-error" role="alert">
+              {newCollectionError}
+            </p>
+          )}
+          <div className="new-collection-actions">
+            <button type="submit" className="btn btn-primary btn-sm" disabled={newCollectionBusy}>
+              Luo kokoelma
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setNewCollectionOpen(false)}
+            >
+              Peruuta
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Collapsible Collections Sections */}
       <div className="collections-container">
         {collectionGroups.map(({ collection, assets: colAssets, canEdit }) => {
@@ -421,6 +500,9 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                   <div className="collection-meta">
                     <div className="collection-name-row">
                       <h3 className="collection-name">{collection.name}</h3>
+                      {collection.isPrivate && (
+                        <span className="collection-private-tag">(yksityinen)</span>
+                      )}
                       {collection.description && (
                         <InfoDialog
                           label={`${collection.name}: kuvaus`}
