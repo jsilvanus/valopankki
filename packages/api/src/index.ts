@@ -19,7 +19,7 @@ try {
   await app.listen({ port, host });
   discovery = await startValopankkiDiscovery();
 } catch (error) {
-  // The logger is disabled (logger: false), so app.log would drop this error silently.
-  console.error(error);
+  // Logged as JSON through Fastify's logger (stdout), so start-up failures reach Loki.
+  app.log.fatal({ err: error }, 'Valopankki API failed to start');
   process.exit(1);
 }
