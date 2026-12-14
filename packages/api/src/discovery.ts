@@ -39,32 +39,42 @@ export async function startValopankkiDiscovery(
     return null;
   }
 
-  const client = await startServiceDiscovery({
-    tunnusUrl: (env.TUNNUS_URL || 'https://tunnus.riihimaenseurakunta.fi').replace(/\/+$/, ''),
-    clientId,
-    clientSecret,
-    service: {
-      id: 'valopankki',
-      name: 'Valopankki',
-      type: 'valopankki',
-      venue: env.DISCOVERY_VENUE?.trim() || 'parish-wide',
-      endpointUrl,
-      auth: { type: 'oidc' },
-      capabilities: ['asset_library', 'media_bank', 'export_target'],
-      metadata: {
-        export_targets: [
-          {
-            id: 'valopankki-library',
-            name: 'Valopankki',
-            category: 'valopankki',
-            url: `${endpointUrl}/api/canva/v1`,
-            auth: { type: 'oidc' },
-          },
-        ],
+  let client: Awaited<ReturnType<typeof startServiceDiscovery>>;
+  try {
+    client = await startServiceDiscovery({
+      tunnusUrl: (env.TUNNUS_URL || 'https://tunnus.riihimaenseurakunta.fi').replace(/\/+$/, ''),
+      clientId,
+      clientSecret,
+      service: {
+        id: 'valopankki',
+        name: 'Valopankki',
+        type: 'valopankki',
+        venue: env.DISCOVERY_VENUE?.trim() || 'parish-wide',
+        endpointUrl,
+        auth: { type: 'oidc' },
+        capabilities: ['asset_library', 'media_bank', 'export_target'],
+        metadata: {
+          export_targets: [
+            {
+              id: 'valopankki-library',
+              name: 'Valopankki',
+              category: 'valopankki',
+              url: `${endpointUrl}/api/canva/v1`,
+              auth: { type: 'oidc' },
+            },
+          ],
+        },
       },
-    },
-    heartbeatIntervalSec: 60,
-  });
+      heartbeatIntervalSec: 60,
+    });
+  } catch (error) {
+    // A rejected registration (bad secret, client disabled) must not stop the API from serving.
+    const message = error instanceof Error ? error.message : String(error);
+    log.warn(
+      `Tunnus discovery registration failed; Valopankki keeps running without it: ${message}`,
+    );
+    return null;
+  }
 
   log.info(`Registered valopankki with Tunnus discovery at ${endpointUrl}`);
   return {
