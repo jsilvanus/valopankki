@@ -20,9 +20,8 @@ RUN pnpm install --frozen-lockfile
 # Generate Prisma Client (needed before build)
 RUN pnpm --filter @valopankki/api exec -- npx prisma generate
 
-# Build with optional base URL for subdirectory deployments (e.g., /valopankki/)
-ARG VITE_BASE_URL=/
-ENV VITE_BASE_URL=${VITE_BASE_URL}
+
+# Build is base-path independent: the API injects <base href> at runtime from DOMAIN_PATH.
 
 # Build all packages
 RUN pnpm --filter @valopankki/shared build

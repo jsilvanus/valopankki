@@ -5,7 +5,7 @@ import multipart from '@fastify/multipart';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import fastifyStatic from '@fastify/static';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -129,37 +129,28 @@ export async function buildApp(): Promise<FastifyInstance> {
   const webDistPath = process.env.WEB_DIST_PATH || resolve(currentDir, '../../web/dist');
 
   if (existsSync(webDistPath)) {
-    // Serve static assets and fallback
+    // Static assets only. index.html is served by the fallback below so that its <base href>
+    // can be set at runtime. The web build uses relative asset URLs, so this tag is required
+    // at the root and under DOMAIN_PATH alike.
     await app.register(fastifyStatic, {
       root: webDistPath,
       prefix: '/',
+      index: false,
       wildcard: false,
     });
 
-    // For subdirectory deployments, inject base tag into index.html
-    if (domainPath && domainPath !== '/') {
-      app.addHook('onSend', async (request, reply, payload) => {
-        const contentType = reply.getHeader('content-type');
-        // Inject base tag for index.html responses (at root or via fallback)
-        if (typeof contentType === 'string' && contentType.includes('text/html')) {
-          let html: string;
-          if (Buffer.isBuffer(payload)) {
-            html = payload.toString('utf-8');
-          } else if (typeof payload === 'string') {
-            html = payload;
-          } else {
-            // For streams or other types, don't modify
-            return payload;
-          }
-
-          if (!html.includes('<base')) {
-            html = html.replace('</head>', `  <base href="${apiPrefix}/" />\n  </head>`);
-          }
-          return html;
-        }
-        return payload;
-      });
-    }
+    const indexHtmlPath = resolve(webDistPath, 'index.html');
+    const baseHref = `${apiPrefix}/`;
+    let indexHtml: string | null = null;
+    const getIndexHtml = (): string => {
+      if (indexHtml === null) {
+        const raw = readFileSync(indexHtmlPath, 'utf-8');
+        indexHtml = raw.includes('<base')
+          ? raw
+          : raw.replace('</head>', `  <base href="${baseHref}" />\n  </head>`);
+      }
+      return indexHtml;
+    };
 
     app.setNotFoundHandler((request, reply) => {
       if (
@@ -172,7 +163,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       ) {
         return reply.code(404).send({ error: 'Not Found' });
       }
-      return reply.sendFile('index.html');
+      return reply.type('text/html; charset=utf-8').send(getIndexHtml());
     });
   }
 

@@ -2,7 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 export default defineConfig({
-  base: process.env.VITE_BASE_URL || '/',
+  // Relative asset URLs: one build works at the root and under a subpath. The API
+  // injects <base href> at runtime (from DOMAIN_PATH), and the assets resolve against it.
+  base: './',
   plugins: [react()],
   server: {
     port: 4173,
