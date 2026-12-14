@@ -530,6 +530,28 @@ export async function fetchResourceSpaceCollections(
   return await resourceSpaceRequest(`/connections/${encodeURIComponent(id)}/collections${suffix}`);
 }
 
+export async function createValopankkiCollection(input: {
+  name: string;
+  description?: string;
+  isPrivate: boolean;
+}): Promise<Collection> {
+  const res = await fetch(`${API_BASE}/api/v1/collections`, {
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({
+      name: input.name.trim(),
+      description: input.description?.trim() || undefined,
+      isPrivate: input.isPrivate,
+    }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
 export async function fetchValopankkiCollections(): Promise<Collection[]> {
   const res = await fetch(`${API_BASE}/api/v1/collections`, {
     headers: getHeaders({ Accept: 'application/json' }),

@@ -915,13 +915,15 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
     },
   );
 
-  // POST create collection
+  // POST create collection. Shared collections need the editor right; a private one
+  // (isPrivate: true) is visible only to its creator and needs only viewer.
   app.post(
     '/',
     {
-      preHandler: [requireAuth('all', 'editor')],
+      preHandler: [requireAuth('all', 'viewer')],
       schema: {
-        description: 'Create a new collection or brand kit category',
+        description:
+          'Create a new collection. isPrivate true makes it visible only to the caller; shared collections need the editor right.',
         tags: ['Collections'],
         body: {
           type: 'object',
@@ -930,20 +932,35 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
             name: { type: 'string' },
             type: { type: 'string', default: 'curated' },
             description: { type: 'string' },
+            isPrivate: { type: 'boolean', default: false },
           },
         },
       },
     },
-    async (request) => {
+    async (request, reply) => {
       const auth = request.auth!;
-      const body = request.body as { name: string; type?: string; description?: string };
+      const body = request.body as {
+        name: string;
+        type?: string;
+        description?: string;
+        isPrivate?: boolean;
+      };
+      const isPrivate = body.isPrivate === true;
+      if (!isPrivate && !auth.canAccess('all', 'editor')) {
+        return reply.status(403).send({
+          error: 'Shared collections need the editor right in this parish',
+          code: 'INSUFFICIENT_RIGHTS',
+        });
+      }
 
       return await withTenant(auth.orgId, async (tx) => {
         return await tx.collection.create({
           data: {
             orgId: auth.orgId,
+            ownerId: isPrivate ? auth.userId : null,
             name: body.name,
             type: body.type || 'curated',
+            isPrivate,
             description: body.description || null,
           },
         });

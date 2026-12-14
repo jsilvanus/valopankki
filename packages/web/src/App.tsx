@@ -10,6 +10,7 @@ import {
   uploadAsset,
   deleteAsset,
   logCanvaUsage,
+  createValopankkiCollection,
 } from './api.js';
 import { SAMPLE_ASSETS } from './sampleData.js';
 import { CURRENT_USER, INITIAL_PERSONAL_GROUPS } from './samplePersonalData.js';
@@ -378,6 +379,15 @@ export function App() {
                 const msg = err instanceof Error ? err.message : String(err);
                 showToast(`Vienti epäonnistui: ${msg}`);
               }
+            }}
+            onCreateCollection={async ({ name, isPrivate }) => {
+              const created = await createValopankkiCollection({ name, isPrivate });
+              setCollections((prev) => [...prev, { ...created, assetIds: [] }]);
+              showToast(
+                isPrivate
+                  ? `Yksityinen kokoelma luotu: "${created.name}"`
+                  : `Kokoelma luotu: "${created.name}"`,
+              );
             }}
             onEditCollectionName={(collectionId, newName) => {
               setCollections((prev) =>
