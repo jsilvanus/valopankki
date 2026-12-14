@@ -66,12 +66,22 @@ describe('startValopankkiDiscovery names', () => {
     expect(handle).not.toBeNull();
 
     const options = vi.mocked(startServiceDiscovery).mock.calls.at(-1)![0] as {
-      service: { name: string; metadata: { export_targets: { name: string }[] } };
+      service: {
+        name: string;
+        metadata: {
+          organization?: string;
+          export_targets: { name: string; description?: string }[];
+        };
+      };
     };
     expect(options.service.name).toBe('Valopankki (Riihimäen seurakunta)');
     expect(options.service.metadata.export_targets[0].name).toBe(
       'Valopankki - Mediakirjasto (Riihimäen seurakunta)',
     );
+    expect(options.service.metadata.export_targets[0]).toMatchObject({
+      description: 'Mediakirjasto',
+    });
+    expect(options.service.metadata).toMatchObject({ organization: 'Riihimäen seurakunta' });
   });
 
   it('uses DISCOVERY_ORGANIZATION for the parish in both names', async () => {
