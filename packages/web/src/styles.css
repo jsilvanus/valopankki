@@ -3075,3 +3075,34 @@ body,
 .resourcespace-remote-row.active small {
   color: rgba(255, 255, 255, 0.75);
 }
+
+/* Owner link, change-owner button, profile card and owner dialog */
+.owner-name-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.owner-change-btn {
+  margin-left: 0.5rem;
+}
+.profile-card-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+.profile-card {
+  background: var(--surface, #fff);
+  color: var(--text, #111);
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  min-width: 260px;
+  max-width: 90vw;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}

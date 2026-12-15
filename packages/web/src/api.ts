@@ -530,6 +530,59 @@ export async function fetchResourceSpaceCollections(
   return await resourceSpaceRequest(`/connections/${encodeURIComponent(id)}/collections${suffix}`);
 }
 
+export interface DirectoryProfileApi {
+  sub: string;
+  name: string;
+  title?: string | null;
+  picture?: string | null;
+  phone_number?: string | null;
+  email?: string | null;
+}
+
+export async function fetchStaffMembers(): Promise<DirectoryProfileApi[]> {
+  const res = await fetch(`${API_BASE}/api/v1/collections/members`, {
+    headers: getHeaders({ Accept: 'application/json' }),
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
+export async function fetchProfileCard(sub: string): Promise<DirectoryProfileApi> {
+  const res = await fetch(`${API_BASE}/api/v1/collections/profiles/${encodeURIComponent(sub)}`, {
+    headers: getHeaders({ Accept: 'application/json' }),
+    credentials: 'include',
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
+export async function changeCollectionOwner(
+  collectionId: string,
+  sub: string,
+): Promise<{ ownerSub: string; ownerName: string }> {
+  const res = await fetch(
+    `${API_BASE}/api/v1/collections/${encodeURIComponent(collectionId)}/owner`,
+    {
+      method: 'PATCH',
+      headers: getHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      credentials: 'include',
+      body: JSON.stringify({ sub }),
+    },
+  );
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
 export async function createValopankkiCollection(input: {
   name: string;
   description?: string;

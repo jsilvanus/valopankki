@@ -86,6 +86,7 @@ export interface Collection {
   description?: string | null;
   ownerId?: string | null;
   ownerName?: string | null;
+  ownerSub?: string | null;
   isPrivate?: boolean;
   assetIds?: string[];
   createdAt?: string;

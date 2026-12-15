@@ -17,6 +17,12 @@ import {
 } from 'lucide-react';
 import { InfoDialog } from './InfoDialog.js';
 import {
+  changeCollectionOwner,
+  fetchProfileCard,
+  fetchStaffMembers,
+  type DirectoryProfileApi,
+} from '../api.js';
+import {
   fetchLiveResourceSpaceResources,
   fetchResourceSpaceLinks,
   type LiveResourceSpaceResource,
@@ -47,6 +53,12 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
   onCreateCollection,
 }) => {
   const [activeFilter, setActiveFilter] = useState<FilterCategory>('all');
+  const [profileCard, setProfileCard] = useState<DirectoryProfileApi | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [ownerDialogFor, setOwnerDialogFor] = useState<string | null>(null);
+  const [staff, setStaff] = useState<DirectoryProfileApi[]>([]);
+  const [ownerChoice, setOwnerChoice] = useState('');
+  const [ownerError, setOwnerError] = useState<string | null>(null);
   const [newCollectionOpen, setNewCollectionOpen] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState('');
   const [newCollectionBusy, setNewCollectionBusy] = useState(false);
@@ -254,6 +266,79 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
 
   return (
     <div className="library-workspace">
+      {profileError && (
+        <p className="new-collection-error" role="alert">
+          {profileError}
+        </p>
+      )}
+
+      {profileCard && (
+        <div className="profile-card-overlay" role="dialog" aria-label="Profiilikortti">
+          <div className="profile-card">
+            <h3>{profileCard.name}</h3>
+            {profileCard.title && <p>{profileCard.title}</p>}
+            {profileCard.email && <p>✉ {profileCard.email}</p>}
+            {profileCard.phone_number && <p>☎ {profileCard.phone_number}</p>}
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => setProfileCard(null)}
+            >
+              Sulje
+            </button>
+          </div>
+        </div>
+      )}
+
+      {ownerDialogFor && (
+        <div className="profile-card-overlay" role="dialog" aria-label="Vaihda omistaja">
+          <div className="profile-card">
+            <h3>Vaihda omistaja</h3>
+            {ownerError && (
+              <p className="new-collection-error" role="alert">
+                {ownerError}
+              </p>
+            )}
+            <label className="new-collection-field">
+              <span>Uusi omistaja</span>
+              <select value={ownerChoice} onChange={(e) => setOwnerChoice(e.target.value)}>
+                <option value="">Valitse henkilö</option>
+                {staff.map((m) => (
+                  <option key={m.sub} value={m.sub}>
+                    {m.name}
+                    {m.title ? ` (${m.title})` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="new-collection-actions">
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={!ownerChoice}
+                onClick={async () => {
+                  try {
+                    await changeCollectionOwner(ownerDialogFor, ownerChoice);
+                    setOwnerDialogFor(null);
+                    window.location.reload();
+                  } catch (err: unknown) {
+                    setOwnerError(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              >
+                Tallenna
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setOwnerDialogFor(null)}
+              >
+                Peruuta
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Top Header Row with Export and View Toggle */}
       <div className="section-header-row">
         <div>
@@ -503,7 +588,43 @@ export const MediaLibraryView: React.FC<MediaLibraryViewProps> = ({
                       <span>{colAssets.length} kohdetta</span>
                       <span>•</span>
                       <span className="owner-badge" title="Kokoelman omistaja">
-                        👤 Omistaja: <strong>{collection.ownerName || 'Viestintätiimi'}</strong>
+                        👤 Omistaja:{' '}
+                        {collection.ownerSub ? (
+                          <button
+                            type="button"
+                            className="owner-name-link"
+                            onClick={async () => {
+                              setProfileError(null);
+                              try {
+                                setProfileCard(await fetchProfileCard(collection.ownerSub!));
+                              } catch (err: unknown) {
+                                setProfileError(err instanceof Error ? err.message : String(err));
+                              }
+                            }}
+                          >
+                            <strong>{collection.ownerName || 'Viestintätiimi'}</strong>
+                          </button>
+                        ) : (
+                          <strong>{collection.ownerName || 'Viestintätiimi'}</strong>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm owner-change-btn"
+                            onClick={async () => {
+                              setOwnerError(null);
+                              setOwnerChoice(collection.ownerSub ?? '');
+                              setOwnerDialogFor(collection.id);
+                              try {
+                                setStaff(await fetchStaffMembers());
+                              } catch (err: unknown) {
+                                setOwnerError(err instanceof Error ? err.message : String(err));
+                              }
+                            }}
+                          >
+                            Vaihda omistaja
+                          </button>
+                        )}
                       </span>
                     </div>
                   </div>
