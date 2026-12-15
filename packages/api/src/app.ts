@@ -20,6 +20,7 @@ import { personalRoutes } from './routes/personal.js';
 import { parishRoutes } from './routes/parishes.js';
 import { mountMcpHttp } from './mcp/http.js';
 import { registerAuthRoutes } from './routes/auth.js';
+import { clearanceRoutes } from './routes/clearance.js';
 import { createOIDCService } from './services/oidcService.js';
 import { loggerOptions, registerMetrics } from './observability.js';
 
@@ -114,6 +115,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // 5. Dedicated Canva API
   await app.register(canvaRoutes, { prefix: '/api/canva/v1' });
+  await app.register(clearanceRoutes, { prefix: '/api/v1/clearance' });
 
   // 6. General Core Media Library API
   await app.register(assetRoutes, { prefix: '/api/v1/assets' });
