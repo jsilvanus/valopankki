@@ -412,13 +412,20 @@ export const canvaRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         const created = await tx.collection.create({
           data: {
             orgId: auth.orgId,
-            ownerId: isPrivate ? auth.userId : null,
+            ownerId: auth.userId,
             name,
             type: 'curated',
             isPrivate,
             description: body.description?.trim() || null,
           },
-          select: { id: true, name: true, type: true, isPrivate: true, description: true },
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            isPrivate: true,
+            description: true,
+            ownerId: true,
+          },
         });
         return reply.status(201).send(created);
       });

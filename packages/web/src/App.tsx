@@ -305,6 +305,23 @@ export function App() {
       <main className="main-content">
         {activeTab === 'omat' && (
           <OmatView
+            privateCollections={collections.filter((c) => c.isPrivate)}
+            onCreatePrivateCollection={async () => {
+              const name = prompt('Anna yksityisen kokoelman nimi:');
+              if (!name || !name.trim()) return;
+              try {
+                const created = await createValopankkiCollection({
+                  name: name.trim(),
+                  isPrivate: true,
+                });
+                setCollections((prev) => [...prev, { ...created, assetIds: [] }]);
+                showToast(`Yksityinen kokoelma luotu: "${created.name}"`);
+              } catch (err: unknown) {
+                showToast(
+                  `Kokoelman luonti epäonnistui: ${err instanceof Error ? err.message : String(err)}`,
+                );
+              }
+            }}
             groups={personalGroups}
             activeGroupId={activeGroupId}
             onSelectGroup={setActiveGroupId}
@@ -356,7 +373,7 @@ export function App() {
         {activeTab === 'kirjasto' && (
           <MediaLibraryView
             assets={assets}
-            collections={collections}
+            collections={collections.filter((c) => !c.isPrivate)}
             currentUser={currentUser}
             onSelectAsset={setSelectedAsset}
             onOpenUpload={() => setIsUploadOpen(true)}
@@ -380,14 +397,10 @@ export function App() {
                 showToast(`Vienti epäonnistui: ${msg}`);
               }
             }}
-            onCreateCollection={async ({ name, isPrivate }) => {
-              const created = await createValopankkiCollection({ name, isPrivate });
+            onCreateCollection={async ({ name }) => {
+              const created = await createValopankkiCollection({ name, isPrivate: false });
               setCollections((prev) => [...prev, { ...created, assetIds: [] }]);
-              showToast(
-                isPrivate
-                  ? `Yksityinen kokoelma luotu: "${created.name}"`
-                  : `Kokoelma luotu: "${created.name}"`,
-              );
+              showToast(`Kokoelma luotu: "${created.name}"`);
             }}
             onEditCollectionName={(collectionId, newName) => {
               setCollections((prev) =>

@@ -37,6 +37,7 @@ describe('POST /api/canva/v1/collections', () => {
     const body = res.json();
     expect(body.name).toBe(name);
     expect(body.isPrivate).toBe(false);
+    expect(body.ownerId).toBeTruthy();
     expect(body.id).toBeDefined();
   });
 

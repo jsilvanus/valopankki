@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Upload, Trash2, Share2, Camera, Folder, Clock, RotateCcw } from 'lucide-react';
-import type { Asset, PersonalGroup, LibraryViewMode } from '../types.js';
+import type { Asset, Collection, PersonalGroup, LibraryViewMode } from '../types.js';
 import { InfoDialog } from './InfoDialog.js';
 
 interface OmatViewProps {
@@ -19,6 +19,8 @@ interface OmatViewProps {
   onDeleteAsset: (id: string) => void;
   onCreateGroup: () => void;
   onOpenUpload: () => void;
+  privateCollections: Collection[];
+  onCreatePrivateCollection: () => void;
 }
 
 export const OmatView: React.FC<OmatViewProps> = ({
@@ -37,6 +39,8 @@ export const OmatView: React.FC<OmatViewProps> = ({
   onDeleteAsset,
   onCreateGroup,
   onOpenUpload,
+  privateCollections,
+  onCreatePrivateCollection,
 }) => {
   const [customRetentionHours, setCustomRetentionHours] = useState('');
   const [isCustomRetentionEditing, setIsCustomRetentionEditing] = useState(false);
@@ -62,6 +66,33 @@ export const OmatView: React.FC<OmatViewProps> = ({
 
   return (
     <div className="omat-workspace">
+      {/* Private collections: only the owner sees these */}
+      <section className="omat-controls-card private-collections-card">
+        <div className="private-collections-header">
+          <h3>Yksityiset kokoelmat</h3>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={onCreatePrivateCollection}
+          >
+            <Folder size={15} />
+            <span>+ Uusi yksityinen kokoelma</span>
+          </button>
+        </div>
+        {privateCollections.length === 0 ? (
+          <p className="private-collections-empty">Ei vielä yksityisiä kokoelmia.</p>
+        ) : (
+          <ul className="private-collections-list">
+            {privateCollections.map((c) => (
+              <li key={c.id}>
+                <Folder size={14} /> {c.name}{' '}
+                <span className="collection-private-tag">(yksityinen)</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       {/* Group bar and View Switcher */}
       <section className="omat-controls-card">
         <div className="groups-scroll-list">
