@@ -15,12 +15,7 @@ import {
 } from '../services/resourceSpace.js';
 import { buildOriginalKey, detectAssetFormat, putObject } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
-import {
-  directoryConfigFromEnv,
-  getProfile,
-  listStaff,
-  DirectoryError,
-} from '../services/tunnusDirectory.js';
+import { directoryConfigFromEnv, getProfile, listStaff } from '../services/tunnusDirectory.js';
 
 const DIRECTORY_OFF = {
   error: 'Staff directory is not configured',
