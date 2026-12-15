@@ -957,7 +957,7 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
         return await tx.collection.create({
           data: {
             orgId: auth.orgId,
-            ownerId: isPrivate ? auth.userId : null,
+            ownerId: auth.userId,
             name: body.name,
             type: body.type || 'curated',
             isPrivate,
