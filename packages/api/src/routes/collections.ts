@@ -15,6 +15,12 @@ import {
 } from '../services/resourceSpace.js';
 import { buildOriginalKey, detectAssetFormat, putObject } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
+import { directoryConfigFromEnv, getProfile, listStaff } from '../services/tunnusDirectory.js';
+
+const DIRECTORY_OFF = {
+  error: 'Staff directory is not configured',
+  code: 'DIRECTORY_DISABLED',
+};
 
 function getResourceSpaceCredentials(connection: {
   authType: string;
@@ -904,12 +910,15 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
           where: { orgId: auth.orgId },
           include: {
             _count: { select: { assets: true } },
+            owner: { select: { sub: true, name: true } },
           },
         });
 
-        return collections.map((c) => ({
+        return collections.map(({ owner, ...c }) => ({
           ...c,
           assetCount: c._count.assets,
+          ownerSub: owner?.sub ?? null,
+          ownerName: owner?.name ?? null,
         }));
       });
     },
@@ -964,6 +973,128 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
             description: body.description || null,
           },
         });
+      });
+    },
+  );
+
+  // GET staff members of the parish, for the owner picker (Tunnus staff directory).
+  app.get(
+    '/members',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: { description: 'List parish staff from the Tunnus directory', tags: ['Collections'] },
+    },
+    async (_request, reply) => {
+      const config = directoryConfigFromEnv();
+      if (!config) return reply.status(503).send(DIRECTORY_OFF);
+      try {
+        const staff = await listStaff(config);
+        return staff.map((m) => ({ sub: m.sub, name: m.name, title: m.title ?? null }));
+      } catch (error) {
+        return reply.status(502).send({
+          error: error instanceof Error ? error.message : 'Directory lookup failed',
+          code: 'DIRECTORY_UNAVAILABLE',
+        });
+      }
+    },
+  );
+
+  // GET profile card of one person from the Tunnus directory.
+  app.get(
+    '/profiles/:sub',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: { description: 'Profile card of a parish staff member', tags: ['Collections'] },
+    },
+    async (request, reply) => {
+      const config = directoryConfigFromEnv();
+      if (!config) return reply.status(503).send(DIRECTORY_OFF);
+      const { sub } = request.params as { sub: string };
+      try {
+        const profile = await getProfile(config, sub);
+        if (!profile) return reply.status(404).send({ error: 'Profile not found' });
+        return profile;
+      } catch (error) {
+        return reply.status(502).send({
+          error: error instanceof Error ? error.message : 'Directory lookup failed',
+          code: 'DIRECTORY_UNAVAILABLE',
+        });
+      }
+    },
+  );
+
+  // PATCH change the owner of a shared collection to a staff member. Admins and the current owner only.
+  app.patch(
+    '/:collectionId/owner',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description:
+          'Change the owner of a shared collection. Admins and the current owner only. The new owner must be in the staff directory group.',
+        tags: ['Collections'],
+        body: {
+          type: 'object',
+          required: ['sub'],
+          properties: { sub: { type: 'string' } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { collectionId } = request.params as { collectionId: string };
+      const { sub } = request.body as { sub: string };
+      const config = directoryConfigFromEnv();
+      if (!config) return reply.status(503).send(DIRECTORY_OFF);
+
+      return await withTenant(auth.orgId, async (tx) => {
+        const collection = await tx.collection.findFirst({ where: { id: collectionId } });
+        if (!collection) return reply.status(404).send({ error: 'Collection not found' });
+        if (collection.isPrivate) {
+          return reply.status(400).send({
+            error: 'Private collections belong to their creator',
+            code: 'PRIVATE_COLLECTION_OWNER_FIXED',
+          });
+        }
+        const isOwner = collection.ownerId === auth.userId;
+        if (!isOwner && !auth.canAccess('all', 'admin')) {
+          return reply.status(403).send({
+            error: 'Only an admin or the current owner can change the owner',
+            code: 'INSUFFICIENT_RIGHTS',
+          });
+        }
+
+        let profile;
+        try {
+          const staff = await listStaff(config);
+          if (!staff.some((m) => m.sub === sub)) {
+            return reply.status(400).send({
+              error: 'The new owner must be a parish staff member',
+              code: 'OWNER_NOT_STAFF',
+            });
+          }
+          profile = await getProfile(config, sub);
+        } catch (error) {
+          return reply.status(502).send({
+            error: error instanceof Error ? error.message : 'Directory lookup failed',
+            code: 'DIRECTORY_UNAVAILABLE',
+          });
+        }
+        if (!profile) {
+          return reply.status(400).send({ error: 'Profile not found', code: 'OWNER_NOT_STAFF' });
+        }
+
+        // Owners are Valopankki users; create the row from the directory on first use.
+        const owner = await tx.user.upsert({
+          where: { sub },
+          create: { sub, email: profile.email ?? '', name: profile.name },
+          update: { name: profile.name },
+        });
+        const updated = await tx.collection.update({
+          where: { id: collection.id },
+          data: { ownerId: owner.id },
+          select: { id: true, name: true, ownerId: true, isPrivate: true },
+        });
+        return { ...updated, ownerSub: sub, ownerName: owner.name };
       });
     },
   );
