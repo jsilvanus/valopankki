@@ -152,10 +152,11 @@ export async function buildApp(): Promise<FastifyInstance> {
     let indexHtml: string | null = null;
     const getIndexHtml = (): string => {
       if (indexHtml === null) {
-        const raw = readFileSync(indexHtmlPath, 'utf-8');
-        indexHtml = raw.includes('<base')
-          ? raw
-          : raw.replace('</head>', `  <base href="${baseHref}" />\n  </head>`);
+        const raw = readFileSync(indexHtmlPath, 'utf-8').replace(/<base\b[^>]*>\s*/gi, '');
+        const headPattern = /<head(?:\s[^>]*)?>/i;
+        indexHtml = headPattern.test(raw)
+          ? raw.replace(headPattern, (head) => `${head}\n  <base href="${baseHref}" />`)
+          : raw.replace(/<!doctype[^>]*>/i, (doctype) => `${doctype}\n<base href="${baseHref}" />`);
       }
       return indexHtml;
     };
