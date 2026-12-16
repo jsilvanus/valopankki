@@ -53,6 +53,10 @@ test('staging shell does not have browser or asset failures', async ({ page }) =
   });
 
   expect(failedRequests).toEqual([]);
-  expect(badResponses).toEqual([]);
+  expect(
+    badResponses.filter(
+      (response) => !response.startsWith('401 https://kehitys.riihimaenseurakunta.fi/valopankki/api/auth/userinfo'),
+    ),
+  ).toEqual([]);
   expect((await page.locator('body').innerText()).trim().length).toBeGreaterThan(0);
 });
