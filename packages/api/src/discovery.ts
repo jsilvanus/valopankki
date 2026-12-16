@@ -60,6 +60,14 @@ export async function startValopankkiDiscovery(
         type: 'valopankki',
         venue: env.DISCOVERY_VENUE?.trim() || 'parish-wide',
         endpointUrl,
+        uiUrl: endpointUrl,
+        mcpUrl: `${endpointUrl}/mcp`,
+        openapiUrl: `${endpointUrl}/docs/json`,
+        endpoints: {
+          health: `${endpointUrl}/health`,
+          docs: `${endpointUrl}/docs`,
+          api: `${endpointUrl}/api/v1`,
+        },
         auth: { type: 'oidc' },
         capabilities: ['asset_library', 'media_bank', 'export_target'],
         metadata: {
@@ -75,7 +83,6 @@ export async function startValopankkiDiscovery(
             },
           ],
         },
-      },
       heartbeatIntervalSec: 60,
     });
   } catch (error) {

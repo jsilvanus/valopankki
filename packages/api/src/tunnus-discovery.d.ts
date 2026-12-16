@@ -5,6 +5,10 @@ declare module '@tunnus/discovery' {
     type: string;
     venue: string;
     endpointUrl: string;
+    uiUrl?: string;
+    mcpUrl?: string;
+    openapiUrl?: string;
+    endpoints?: Record<string, string>;
     auth?: { type: 'none' | 'api_key' | 'bearer' | 'oidc'; [key: string]: unknown };
     capabilities?: string[];
     metadata?: Record<string, unknown>;
