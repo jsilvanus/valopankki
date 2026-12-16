@@ -83,6 +83,7 @@ export async function startValopankkiDiscovery(
             },
           ],
         },
+      },
       heartbeatIntervalSec: 60,
     });
   } catch (error) {
