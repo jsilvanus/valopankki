@@ -47,9 +47,11 @@ export async function buildApp(): Promise<FastifyInstance> {
   // 0. Request metrics and GET /metrics (bearer-token gated, see observability.ts)
   registerMetrics(app);
 
-  // 1. CORS for Canva iframes and Web UI
+  // 1. CORS for Canva iframes and Web UI. Never reflect arbitrary origins.
+  const corsOrigins = (process.env.CORS_ORIGINS || 'https://app-aagrmsxkmvw.canva-apps.com')
+    .split(',').map((value) => value.trim()).filter(Boolean);
   await app.register(cors, {
-    origin: true,
+    origin: corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Authorization', 'Content-Type', 'X-Parish-Slug'],
     credentials: true,
