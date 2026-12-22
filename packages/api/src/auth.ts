@@ -21,7 +21,7 @@ export interface ValopankkiRight {
 export interface AuthContext {
   userId: string;
   sub: string;
-  email: string;
+  email: string | null;
   name: string;
   parishSlug: string;
   orgId: string;
@@ -182,19 +182,23 @@ export interface VerifyTokenOptions {
  * Supports:
  * 1. Standard OIDC JWT from Tunnus (verified with JWKS)
  * 2. Mock dev/test tokens in the form `mock:<sub/email>:<parishSlug>:<comma-separated-groups>`
+ *    A `-` in the email position means the token carries no email address.
+ *
+ * `email` and `accountType` are null when the identity provider omits them or sends a blank
+ * value. `accountType` other than `'person'` marks an agent.
  */
 export async function verifyTunnusToken(
   token: string,
   options: VerifyTokenOptions = {},
-): Promise<{ sub: string; email: string; name: string; groups: string[] }> {
+): Promise<VerifiedTunnusToken> {
   // Test/development mock token support
   if (token.startsWith('mock:')) {
     const parts = token.slice(5).split(':');
     const sub = parts[0] || 'mock-user-1';
-    const email = parts[1] || `${sub}@riihimaenseurakunta.fi`;
+    const email = parts[1] === '-' ? null : parts[1] || `${sub}@riihimaenseurakunta.fi`;
     const name = parts[2] || 'Test User';
     const groups = parts[3] ? parts[3].split(',') : ['parish/riihimaki/valopankki-all-admin'];
-    return { sub, email, name, groups };
+    return { sub, email, name, groups, accountType: null };
   }
 
   const issuer =
@@ -207,11 +211,34 @@ export async function verifyTunnusToken(
   });
 
   const sub = String(payload.sub || '');
-  const email = String(payload.email || '');
-  const name = String(payload.name || payload.email || 'Käyttäjä');
+  const email = blankToNull(payload.email);
+  const name = blankToNull(payload.name) ?? email ?? 'Käyttäjä';
   const groups: string[] = Array.isArray(payload.groups) ? payload.groups.map(String) : [];
+  const accountType = blankToNull(payload.account_type);
 
-  return { sub, email, name, groups };
+  return { sub, email, name, groups, accountType };
+}
+
+export interface VerifiedTunnusToken {
+  sub: string;
+  email: string | null;
+  name: string;
+  groups: string[];
+  accountType: string | null;
+}
+
+function blankToNull(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed === '' ? null : trimmed;
+}
+
+/**
+ * Returns true when the token's account type marks an agent rather than a person.
+ * A missing account type is a person.
+ */
+export function isAgentAccount(accountType: string | null | undefined): boolean {
+  return accountType != null && accountType !== 'person';
 }
 
 /**
@@ -286,17 +313,16 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
         });
       }
 
-      // Sync user record
-      let user = await prisma.user.findUnique({ where: { sub: payload.sub } });
-      if (!user) {
-        user = await prisma.user.create({
-          data: {
-            sub: payload.sub,
-            email: payload.email,
-            name: payload.name,
-          },
-        });
-      }
+      // Sync user record. Found by sub only; an address may be absent.
+      const user = await prisma.user.upsert({
+        where: { sub: payload.sub },
+        update: {},
+        create: {
+          sub: payload.sub,
+          email: payload.email,
+          name: payload.name,
+        },
+      });
 
       // Bind to request
       request.auth = {

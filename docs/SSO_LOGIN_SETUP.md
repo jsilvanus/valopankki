@@ -42,7 +42,7 @@ Log in to your Tunnus instance and create a new OAuth 2.0 client with these sett
 
 - `openid` (required for OIDC)
 - `profile` (name, picture, etc.)
-- `email` (email address)
+- `email` (email address; optional, since an account may have none. Valopankki stores no address for such an account)
 
 **Token Settings:**
 

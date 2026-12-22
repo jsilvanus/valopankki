@@ -30,7 +30,7 @@ model Organization {
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   sub          String   @unique
-  email        String
+  email        String?
   name         String
   isSuperAdmin Boolean  @default(false) @map("is_super_admin")
   createdAt    DateTime @default(now()) @map("created_at")
@@ -306,7 +306,7 @@ model NotificationDelivery {
 model OIDCSession {
   id              String   @id @default(uuid()) @db.Uuid
   userSub         String   @unique @map("user_sub")
-  userEmail       String   @map("user_email")
+  userEmail       String?  @map("user_email")
   userName        String?  @map("user_name")
   userGroups      String[] @default([]) @map("user_groups")
   accessToken     String   @map("access_token")
