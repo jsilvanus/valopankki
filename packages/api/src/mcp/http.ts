@@ -6,6 +6,7 @@ import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { createValopankkiMcpServer } from './server.js';
 import {
   verifyTunnusToken,
+  type VerifiedTunnusToken,
   parseValopankkiGroup,
   evaluateAccess,
   type RightsLevel,
@@ -59,7 +60,7 @@ export async function mountMcpHttp(
     }
 
     const token = authHeader.slice(7).trim();
-    let payload: { sub: string; email: string; name: string; groups: string[] };
+    let payload: VerifiedTunnusToken;
 
     try {
       payload = await verifyTunnusToken(token);
@@ -118,22 +119,17 @@ export async function mountMcpHttp(
       });
     }
 
-    // Resolve user in DB
-    let user = await prisma.user.findFirst({
-      where: {
-        OR: [{ sub: payload.sub }, { email: payload.email }],
+    // Resolve user in DB by sub only. Two people without an address must not share a row,
+    // and an address is never used to find or create a user.
+    const user = await prisma.user.upsert({
+      where: { sub: payload.sub },
+      update: {},
+      create: {
+        sub: payload.sub,
+        email: payload.email,
+        name: payload.name,
       },
     });
-
-    if (!user) {
-      user = await prisma.user.create({
-        data: {
-          sub: payload.sub,
-          email: payload.email,
-          name: payload.name,
-        },
-      });
-    }
 
     const authInfo: AuthInfo = {
       token,

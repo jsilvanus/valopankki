@@ -3,7 +3,7 @@ import { withBasePath } from '../basePath.js';
 
 export interface OIDCUser {
   sub: string;
-  email: string;
+  email: string | null;
   name?: string;
   groups: string[];
 }

@@ -1,8 +1,31 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { verifyTunnusToken, parseValopankkiGroup, type AuthContext } from '../auth.js';
+import {
+  verifyTunnusToken,
+  parseValopankkiGroup,
+  isAgentAccount,
+  type AuthContext,
+  type VerifiedTunnusToken,
+} from '../auth.js';
 import { prisma } from '../db.js';
 import type { OIDCService } from '../services/oidcService.js';
+
+/**
+ * Claims check for web sign-in. Only `sub` is required: an address is optional.
+ * Returns the refusal, or null when the sign-in may continue.
+ */
+export function webSignInRefusal(
+  claims: Pick<VerifiedTunnusToken, 'sub' | 'accountType'>,
+): { status: number; error: string; error_description: string } | null {
+  if (isAgentAccount(claims.accountType)) {
+    return {
+      status: 403,
+      error: 'access_denied',
+      error_description: 'This account type cannot sign in to Valopankki',
+    };
+  }
+  return null;
+}
 
 export interface AuthRouteOptions {
   oidcService: OIDCService;
@@ -124,8 +147,15 @@ export async function registerAuthRoutes(
         // Verify and decode the ID token
         const payload = await verifyTunnusToken(tokens.idToken);
 
-        if (!payload.sub || !payload.email) {
-          throw new Error('Invalid token: missing sub or email claim');
+        if (!payload.sub) {
+          throw new Error('Invalid token: missing sub claim');
+        }
+        const refusal = webSignInRefusal(payload);
+        if (refusal) {
+          return reply.code(refusal.status).send({
+            error: refusal.error,
+            error_description: refusal.error_description,
+          });
         }
 
         // Parse groups to ValopankkiRights

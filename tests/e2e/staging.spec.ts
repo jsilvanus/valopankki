@@ -28,7 +28,10 @@ test('staging shell does not have browser or asset failures', async ({ page }) =
     console.log('STAGING_CONSOLE', JSON.stringify(consoleMessages));
     console.log('STAGING_FAILED_REQUESTS', JSON.stringify(failedRequests));
     console.log('STAGING_BAD_RESPONSES', JSON.stringify(badResponses));
-    console.log('STAGING_BODY', JSON.stringify((await page.locator('body').innerText()).slice(0, 5000)));
+    console.log(
+      'STAGING_BODY',
+      JSON.stringify((await page.locator('body').innerText()).slice(0, 5000)),
+    );
     await test.info().attach('browser-console', {
       body: Buffer.from(consoleMessages.join('\n') || '(none)', 'utf8'),
       contentType: 'text/plain',
@@ -55,7 +58,10 @@ test('staging shell does not have browser or asset failures', async ({ page }) =
   expect(failedRequests).toEqual([]);
   expect(
     badResponses.filter(
-      (response) => !response.startsWith('401 https://kehitys.riihimaenseurakunta.fi/valopankki/api/auth/userinfo'),
+      (response) =>
+        !response.startsWith(
+          '401 https://kehitys.riihimaenseurakunta.fi/valopankki/api/auth/userinfo',
+        ),
     ),
   ).toEqual([]);
   expect((await page.locator('body').innerText()).trim().length).toBeGreaterThan(0);

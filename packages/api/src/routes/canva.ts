@@ -184,7 +184,7 @@ function formatCanvaAssetSummary(
     personalGroupId?: string | null;
     personalGroup?: { id: string; name: string } | null;
     collections?: Array<{ collection: { id: string; name: string; isPrivate?: boolean } }>;
-    uploader?: { email: string; name: string } | null;
+    uploader?: { email: string | null; name: string } | null;
     canvaDesignId?: string | null;
     designerName?: string | null;
     creatorEmail?: string | null;

@@ -1086,7 +1086,7 @@ export const collectionRoutes: FastifyPluginAsync = async (app: FastifyInstance)
         // Owners are Valopankki users; create the row from the directory on first use.
         const owner = await tx.user.upsert({
           where: { sub },
-          create: { sub, email: profile.email ?? '', name: profile.name },
+          create: { sub, email: profile.email?.trim() || null, name: profile.name },
           update: { name: profile.name },
         });
         const updated = await tx.collection.update({

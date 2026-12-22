@@ -106,7 +106,7 @@ export interface PersonalGroup {
 export interface UserProfile {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   role: 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
   isSuperAdmin: boolean;
   parishSlug?: string;
