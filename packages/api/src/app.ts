@@ -49,7 +49,9 @@ export async function buildApp(): Promise<FastifyInstance> {
 
   // 1. CORS for Canva iframes and Web UI. Never reflect arbitrary origins.
   const corsOrigins = (process.env.CORS_ORIGINS || 'https://app-aagrmsxkmvw.canva-apps.com')
-    .split(',').map((value) => value.trim()).filter(Boolean);
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
   await app.register(cors, {
     origin: corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
