@@ -13,9 +13,8 @@ import { getBasePath } from './basePath.js';
 
 const API_BASE = import.meta.env.VITE_API_URL ?? getBasePath();
 
-// Default auth header with superuser privileges to allow tenant control (dev/demo mode)
-export const MOCK_AUTH_HEADER =
-  'Bearer mock:super-admin:paakayttaja@riihimaenseurakunta.fi:Pääkäyttäjä:valopankki-superuser,parish/riihimaki/valopankki-all-admin';
+/** Dispatched on window when the API answers 401: the session has ended and sign-in is needed. */
+export const SIGNED_OUT_EVENT = 'valopankki:signed-out';
 
 let activeParishSlug =
   typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
@@ -38,6 +37,18 @@ let clientAssets: Asset[] = [...SAMPLE_ASSETS];
 const clientBrandKit: BrandKit = { ...SAMPLE_BRAND_KIT };
 const clientUsageLogs: UsageLog[] = [...SAMPLE_USAGE_LOGS];
 
+/**
+ * fetch for API calls: sends the session cookie and reports a 401 so the app can show sign-in.
+ * The response is returned unchanged, so callers keep their own error handling.
+ */
+export async function apiFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const res = await fetch(input, { ...init, credentials: 'include' });
+  if (res.status === 401 && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  }
+  return res;
+}
+
 function getHeaders(customHeaders: Record<string, string> = {}): HeadersInit {
   // Use OIDC httpOnly session cookie for authentication (server manages token lifecycle)
   return {
@@ -48,7 +59,7 @@ function getHeaders(customHeaders: Record<string, string> = {}): HeadersInit {
 
 export async function fetchBrandKit(): Promise<BrandKit> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/brand-kit`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/brand-kit`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -87,7 +98,7 @@ export async function fetchAssets(params: {
       query.set('includeDeleted', String(params.includeDeleted));
     if (params.status) query.set('status', params.status);
 
-    const res = await fetch(`${API_BASE}/api/v1/assets?${query.toString()}`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/assets?${query.toString()}`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -124,7 +135,7 @@ export async function fetchAssets(params: {
 
 export async function fetchAssetDetail(id: string): Promise<Asset | null> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/assets/${id}`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/assets/${id}`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -138,7 +149,7 @@ export async function fetchAssetDetail(id: string): Promise<Asset | null> {
 
 export async function uploadAsset(formData: FormData): Promise<Asset> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/assets/upload`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/assets/upload`, {
       method: 'POST',
       headers: getHeaders(),
       body: formData,
@@ -235,7 +246,7 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
 
 export async function deleteAsset(id: string): Promise<boolean> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/assets/${id}`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/assets/${id}`, {
       method: 'DELETE',
       headers: getHeaders(),
       credentials: 'include',
@@ -251,7 +262,7 @@ export async function deleteAsset(id: string): Promise<boolean> {
 
 export async function fetchUsageLogs(): Promise<UsageLog[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/usage-logs`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/usage-logs`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -286,7 +297,7 @@ export function logCanvaUsage(assetId: string, assetTitle: string, assetFormat: 
 
 export async function fetchTenants(): Promise<Tenant[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/admin/tenants`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/admin/tenants`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -319,7 +330,7 @@ export async function createTenant(data: {
   slug: string;
   primaryColors?: string[];
 }): Promise<Tenant> {
-  const res = await fetch(`${API_BASE}/api/v1/admin/tenants`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/admin/tenants`, {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
@@ -340,7 +351,7 @@ export async function fetchPlatformStats(): Promise<{
   totalStorageBytes: number;
 }> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/admin/stats`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/admin/stats`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -363,7 +374,7 @@ export async function fetchPlatformStats(): Promise<{
 
 export async function fetchNotificationHooks(): Promise<NotificationHook[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/notifications/hooks`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/notifications/hooks`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -380,7 +391,7 @@ export async function createNotificationHook(data: {
   events?: string[] | undefined;
   secret?: string | undefined;
 }): Promise<NotificationHook> {
-  const res = await fetch(`${API_BASE}/api/v1/notifications/hooks`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/notifications/hooks`, {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
@@ -394,7 +405,7 @@ export async function createNotificationHook(data: {
 }
 
 export async function deleteNotificationHook(id: string): Promise<boolean> {
-  const res = await fetch(`${API_BASE}/api/v1/notifications/hooks/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/notifications/hooks/${id}`, {
     method: 'DELETE',
     headers: getHeaders(),
     credentials: 'include',
@@ -409,7 +420,7 @@ export async function testNotificationHook(
   dispatched: boolean;
   result: { success: boolean; statusCode?: number; error?: string };
 }> {
-  const res = await fetch(`${API_BASE}/api/v1/notifications/hooks/${id}/test`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/notifications/hooks/${id}/test`, {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ event }),
@@ -421,7 +432,7 @@ export async function testNotificationHook(
 
 export async function fetchNotificationDeliveries(): Promise<NotificationDelivery[]> {
   try {
-    const res = await fetch(`${API_BASE}/api/v1/notifications/deliveries`, {
+    const res = await apiFetch(`${API_BASE}/api/v1/notifications/deliveries`, {
       headers: getHeaders({ Accept: 'application/json' }),
       credentials: 'include',
     });
@@ -436,7 +447,7 @@ export async function syncChurchResources(): Promise<{
   success: boolean;
   resourceCount: number | null;
 }> {
-  const res = await fetch(`${API_BASE}/api/v1/collections/resources/sync`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/collections/resources/sync`, {
     method: 'POST',
     headers: getHeaders({ Accept: 'application/json' }),
     credentials: 'include',
@@ -484,7 +495,7 @@ export interface ResourceSpaceLinkApi {
 }
 
 async function resourceSpaceRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_BASE}/api/v1/collections/resource-space${path}`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/collections/resource-space${path}`, {
     ...init,
     headers: getHeaders({
       Accept: 'application/json',
@@ -540,7 +551,7 @@ export interface DirectoryProfileApi {
 }
 
 export async function fetchStaffMembers(): Promise<DirectoryProfileApi[]> {
-  const res = await fetch(`${API_BASE}/api/v1/collections/members`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/collections/members`, {
     headers: getHeaders({ Accept: 'application/json' }),
     credentials: 'include',
   });
@@ -552,7 +563,7 @@ export async function fetchStaffMembers(): Promise<DirectoryProfileApi[]> {
 }
 
 export async function fetchProfileCard(sub: string): Promise<DirectoryProfileApi> {
-  const res = await fetch(`${API_BASE}/api/v1/collections/profiles/${encodeURIComponent(sub)}`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/collections/profiles/${encodeURIComponent(sub)}`, {
     headers: getHeaders({ Accept: 'application/json' }),
     credentials: 'include',
   });
@@ -567,7 +578,7 @@ export async function changeCollectionOwner(
   collectionId: string,
   sub: string,
 ): Promise<{ ownerSub: string; ownerName: string }> {
-  const res = await fetch(
+  const res = await apiFetch(
     `${API_BASE}/api/v1/collections/${encodeURIComponent(collectionId)}/owner`,
     {
       method: 'PATCH',
@@ -588,7 +599,7 @@ export async function createValopankkiCollection(input: {
   description?: string;
   isPrivate: boolean;
 }): Promise<Collection> {
-  const res = await fetch(`${API_BASE}/api/v1/collections`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/collections`, {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
     credentials: 'include',
@@ -606,7 +617,7 @@ export async function createValopankkiCollection(input: {
 }
 
 export async function fetchValopankkiCollections(): Promise<Collection[]> {
-  const res = await fetch(`${API_BASE}/api/v1/collections`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/collections`, {
     headers: getHeaders({ Accept: 'application/json' }),
     credentials: 'include',
   });
@@ -672,7 +683,7 @@ export async function fetchLiveResourceSpaceResources(
 }
 
 export async function fetchPersonalGroups(): Promise<PersonalGroup[]> {
-  const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/personal/groups`, {
     headers: getHeaders({ Accept: 'application/json' }),
     credentials: 'include',
   });
@@ -686,7 +697,7 @@ export async function createPersonalGroup(
   description?: string,
   retentionHours: number | null = 72,
 ): Promise<PersonalGroup> {
-  const res = await fetch(`${API_BASE}/api/v1/personal/groups`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/personal/groups`, {
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ name, description, retentionHours }),
@@ -697,7 +708,7 @@ export async function createPersonalGroup(
 }
 
 export async function publishPersonalAsset(id: string): Promise<Asset> {
-  const res = await fetch(`${API_BASE}/api/v1/assets/${id}/publish`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/assets/${id}/publish`, {
     method: 'POST',
     headers: getHeaders(),
     credentials: 'include',
@@ -710,7 +721,7 @@ export async function updatePersonalGroup(
   id: string,
   data: { name?: string; description?: string; retentionHours?: number | null },
 ): Promise<PersonalGroup> {
-  const res = await fetch(`${API_BASE}/api/v1/personal/groups/${id}`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/personal/groups/${id}`, {
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(data),
@@ -721,7 +732,7 @@ export async function updatePersonalGroup(
 }
 
 export async function restorePersonalAsset(id: string): Promise<Asset> {
-  const res = await fetch(`${API_BASE}/api/v1/assets/${id}/restore`, {
+  const res = await apiFetch(`${API_BASE}/api/v1/assets/${id}/restore`, {
     method: 'POST',
     headers: getHeaders(),
     credentials: 'include',

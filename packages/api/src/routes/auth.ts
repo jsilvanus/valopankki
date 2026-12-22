@@ -1,14 +1,9 @@
 import crypto from 'node:crypto';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import {
-  verifyTunnusToken,
-  parseValopankkiGroup,
-  isAgentAccount,
-  type AuthContext,
-  type VerifiedTunnusToken,
-} from '../auth.js';
+import type { FastifyInstance } from 'fastify';
+import { verifyTunnusToken, isAgentAccount, type VerifiedTunnusToken } from '../auth.js';
 import { prisma } from '../db.js';
 import type { OIDCService } from '../services/oidcService.js';
+import { lookupSession } from '../services/webSession.js';
 
 /**
  * Claims check for web sign-in. Only `sub` is required: an address is optional.
@@ -201,7 +196,7 @@ export async function registerAuthRoutes(
           secure: process.env.NODE_ENV === 'production',
           sameSite: 'lax',
           maxAge: 24 * 60 * 60, // 24 hours in seconds
-          path: '/',
+          path: domainPath || '/',
         });
 
         // Clear temporary OAuth cookies
@@ -237,24 +232,30 @@ export async function registerAuthRoutes(
     }
 
     try {
-      const session = await prisma.oIDCSession.findUnique({
-        where: { sessionToken },
-      });
+      const lookup = await lookupSession(sessionToken);
 
-      if (!session) {
+      if (lookup.status === 'unknown') {
         return reply.code(401).send({
           error: 'unauthorized',
           error_description: 'Session not found',
         });
       }
 
-      // Check if token is expired
-      if (session.tokenExpiresAt && new Date() > session.tokenExpiresAt) {
+      if (lookup.status === 'expired') {
         return reply.code(401).send({
           error: 'token_expired',
           error_description: 'Session has expired',
         });
       }
+
+      if (lookup.status !== 'active') {
+        return reply.code(401).send({
+          error: 'unauthorized',
+          error_description: 'Missing session token',
+        });
+      }
+
+      const session = lookup.session;
 
       // Update last activity
       await prisma.oIDCSession.update({
@@ -293,7 +294,7 @@ export async function registerAuthRoutes(
       }
     }
 
-    reply.clearCookie('session_token', { path: '/' });
+    reply.clearCookie('session_token', { path: domainPath || '/' });
     reply.send({ success: true });
   });
 
@@ -317,69 +318,5 @@ export async function registerAuthRoutes(
       token_endpoint_auth_methods_supported: ['client_secret_post', 'client_secret_basic'],
       code_challenge_methods_supported: ['S256'],
     };
-  });
-
-  /**
-   * Middleware to enforce authentication on protected routes
-   * Usage: app.get('/protected', { preHandler: requireAuth }, handler)
-   */
-  app.decorate('requireAuth', async (request: FastifyRequest & { auth?: AuthContext }) => {
-    const sessionToken = request.cookies.session_token;
-
-    if (!sessionToken) {
-      throw {
-        statusCode: 401,
-        message: 'Unauthorized: Missing session token',
-      };
-    }
-
-    try {
-      const session = await prisma.oIDCSession.findUnique({
-        where: { sessionToken },
-      });
-
-      if (!session) {
-        throw {
-          statusCode: 401,
-          message: 'Unauthorized: Session not found',
-        };
-      }
-
-      if (session.tokenExpiresAt && new Date() > session.tokenExpiresAt) {
-        throw {
-          statusCode: 401,
-          message: 'Unauthorized: Session expired',
-        };
-      }
-
-      // Attach auth context to request
-      const groups = session.userGroups || [];
-      const parsedRights = groups
-        .map((g: string) => parseValopankkiGroup(g))
-        .filter((r): r is ReturnType<typeof parseValopankkiGroup> => r !== null);
-
-      request.auth = {
-        userId: session.id,
-        sub: session.userSub,
-        email: session.userEmail,
-        name: session.userName,
-        parishSlug: 'riihimaki', // Default parish
-        orgId: session.id,
-        isSuperuser: false,
-        rights: parsedRights,
-        canAccess: () => true, // TODO: Implement proper access control
-      } as AuthContext;
-
-      // Update last activity
-      await prisma.oIDCSession.update({
-        where: { id: session.id },
-        data: { lastActivityAt: new Date() },
-      });
-    } catch (error) {
-      throw {
-        statusCode: 401,
-        message: error instanceof Error ? error.message : 'Unauthorized',
-      };
-    }
   });
 }

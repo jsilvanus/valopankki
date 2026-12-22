@@ -4,6 +4,7 @@ import { App } from './App.js';
 import { LoginPage } from './components/LoginPage.js';
 import { OAuthCallback } from './components/OAuthCallback.js';
 import { withBasePath } from './basePath.js';
+import { SIGNED_OUT_EVENT } from './api.js';
 import './styles.css';
 
 const root = document.getElementById('root');
@@ -34,6 +35,13 @@ function AppWrapper() {
     }
 
     checkAuth();
+  }, []);
+
+  // An API call answered 401: the session has ended, so show sign-in.
+  useEffect(() => {
+    const onSignedOut = () => setIsAuthenticated(false);
+    window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
+    return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
   }, []);
 
   if (isLoading) {

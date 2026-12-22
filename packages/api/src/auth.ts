@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { prisma } from './db.js';
+import { findActiveSession } from './services/webSession.js';
 
 export type RightsLevel = 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
 
@@ -177,11 +178,33 @@ export interface VerifyTokenOptions {
   audience?: string;
 }
 
+const NON_PRODUCTION_NODE_ENVS = new Set(['development', 'test']);
+
+/**
+ * Mock test tokens are accepted only when AUTH_TEST_TOKENS is exactly 'true' and NODE_ENV is
+ * exactly 'development' or 'test'. An unset NODE_ENV does not count.
+ */
+export function testTokensAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.AUTH_TEST_TOKENS === 'true' && NON_PRODUCTION_NODE_ENVS.has(env.NODE_ENV ?? '');
+}
+
+/**
+ * Start-up check: refuses to run with mock test tokens enabled outside development and test.
+ */
+export function assertAuthConfig(env: NodeJS.ProcessEnv = process.env): void {
+  if (env.AUTH_TEST_TOKENS === 'true' && !testTokensAllowed(env)) {
+    throw new Error(
+      'AUTH_TEST_TOKENS=true is only allowed when NODE_ENV is development or test. Refusing to start.',
+    );
+  }
+}
+
 /**
  * Verifies Bearer token.
  * Supports:
  * 1. Standard OIDC JWT from Tunnus (verified with JWKS)
- * 2. Mock dev/test tokens in the form `mock:<sub/email>:<parishSlug>:<comma-separated-groups>`
+ * 2. Mock dev/test tokens in the form `mock:<sub/email>:<parishSlug>:<comma-separated-groups>`,
+ *    only when `testTokensAllowed()` is true. Otherwise they are rejected before any network call.
  *    A `-` in the email position means the token carries no email address.
  *
  * `email` and `accountType` are null when the identity provider omits them or sends a blank
@@ -193,6 +216,9 @@ export async function verifyTunnusToken(
 ): Promise<VerifiedTunnusToken> {
   // Test/development mock token support
   if (token.startsWith('mock:')) {
+    if (!testTokensAllowed()) {
+      throw new Error('Invalid token');
+    }
     const parts = token.slice(5).split(':');
     const sub = parts[0] || 'mock-user-1';
     const email = parts[1] === '-' ? null : parts[1] || `${sub}@riihimaenseurakunta.fi`;
@@ -257,22 +283,100 @@ export function requireAuthenticated() {
   return authenticateWith('*', 'viewer', false);
 }
 
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+interface Refusal {
+  status: 401 | 403;
+  body: { statusCode: number; error: string; message: string; code: string };
+}
+
+type Identity = { ok: true; token: VerifiedTunnusToken } | { ok: false; refusal: Refusal };
+
+function authRequired(): Refusal {
+  return {
+    status: 401,
+    body: {
+      statusCode: 401,
+      error: 'Unauthorized',
+      message: 'Missing or invalid Bearer authorization header',
+      code: 'AUTH_REQUIRED',
+    },
+  };
+}
+
+function hasParishHeader(request: FastifyRequest): boolean {
+  const value = request.headers['x-parish-slug'];
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+/**
+ * Who the request is from.
+ * - An Authorization header authenticates the request by its bearer token alone. A bad bearer
+ *   is refused and never falls back to the cookie.
+ * - Without the header, the browser session cookie is used. A state-changing request on that
+ *   cookie must also carry X-Parish-Slug: the web client always sends it, and another origin
+ *   cannot send it without a CORS preflight.
+ */
+async function identify(request: FastifyRequest): Promise<Identity> {
+  const authHeader = request.headers.authorization;
+
+  if (authHeader !== undefined) {
+    if (!authHeader.startsWith('Bearer ')) {
+      return { ok: false, refusal: authRequired() };
+    }
+    try {
+      return { ok: true, token: await verifyTunnusToken(authHeader.slice(7).trim()) };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Invalid token';
+      return {
+        ok: false,
+        refusal: {
+          status: 401,
+          body: { statusCode: 401, error: 'Unauthorized', message, code: 'AUTH_FAILED' },
+        },
+      };
+    }
+  }
+
+  const session = await findActiveSession(request.cookies?.session_token);
+  if (!session) {
+    return { ok: false, refusal: authRequired() };
+  }
+  if (!SAFE_METHODS.has(request.method) && !hasParishHeader(request)) {
+    return {
+      ok: false,
+      refusal: {
+        status: 403,
+        body: {
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'State-changing requests with a browser session must send X-Parish-Slug',
+          code: 'CSRF_HEADER_REQUIRED',
+        },
+      },
+    };
+  }
+  return {
+    ok: true,
+    token: {
+      sub: session.userSub,
+      email: session.userEmail,
+      name: session.userName ?? session.userEmail ?? 'Käyttäjä',
+      groups: session.userGroups,
+      accountType: null,
+    },
+  };
+}
+
 function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce: boolean) {
   return async function authenticate(request: FastifyRequest, reply: FastifyReply) {
-    const authHeader = request.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return reply.status(401).send({
-        statusCode: 401,
-        error: 'Unauthorized',
-        message: 'Missing or invalid Bearer authorization header',
-        code: 'AUTH_REQUIRED',
-      });
-    }
-
-    const token = authHeader.slice(7).trim();
-
     try {
-      const payload = await verifyTunnusToken(token);
+      const identity = await identify(request);
+      if (!identity.ok) {
+        return reply.status(identity.refusal.status).send(identity.refusal.body);
+      }
+      const payload = identity.token;
+
       const isSuperuser = payload.groups.some(isSuperuserGroup);
       const parsedRights = payload.groups
         .map(parseValopankkiGroup)
