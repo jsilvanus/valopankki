@@ -50,7 +50,7 @@ In your Tunnus admin panel, create a new OAuth 2.0 client:
 | Redirect URI | `https://valopankki.example.fi/auth/callback` (prod) |
 | Grant Types  | `authorization_code`                                 |
 | PKCE         | Required (S256)                                      |
-| Scopes       | `openid`, `profile`, `email`                         |
+| Scopes       | `openid`, `profile`, `email`, `groups`               |
 
 ### 3. Done!
 
@@ -79,15 +79,15 @@ This URL **must be registered** in your Tunnus OIDC client settings.
 4. User authenticates at Tunnus
 5. Tunnus redirects back to `{BASE_URL}/auth/callback?code=...&state=...`
 6. Frontend component exchanges code for token via `POST /oauth/token`
-7. Token stored in browser localStorage
+7. The API stores the tokens server-side and sets an httpOnly `session_token` cookie
 8. User can now access the application
-9. API calls automatically include `Authorization: Bearer {token}`
+9. API calls send the session cookie automatically
 
 ## Logout
 
 Click the logout button (exit icon) in top-right of navbar to:
 
-- Clear stored access token
+- End the server-side session and clear the cookie
 - Return to login page
 
 ## Features
@@ -95,8 +95,8 @@ Click the logout button (exit icon) in top-right of navbar to:
 - **PKCE Protection** - Prevents authorization code interception
 - **State Validation** - CSRF attack prevention
 - **Short-lived Tokens** - Default 1-hour expiration
-- **Automatic Expiration** - Tokens cleared on expiration
-- **Fallback Mode** - Falls back to mock tokens if OIDC unavailable (dev)
+- **Automatic Expiration** - The session ends when the Tunnus sign-in expires (1 hour by default); the app then shows sign-in
+- **Server-side Tokens** - Tokens never reach the browser; only an httpOnly cookie does
 - **Mobile Friendly** - Responsive login page
 - **Responsive Design** - Works on all screen sizes
 
@@ -141,7 +141,7 @@ BASE_URL=https://valopankki.example.fi     # prod
 | "Invalid redirect_uri"    | Verify `BASE_URL/auth/callback` is registered in Tunnus |
 | "PKCE verifier not found" | Clear browser storage, disable private mode             |
 | White screen at callback  | Check browser console for errors, verify `BASE_URL`     |
-| Token not sent to API     | Clear localStorage, re-login                            |
+| Signed out unexpectedly   | Session expired: sign in again                          |
 
 ## For More Details
 

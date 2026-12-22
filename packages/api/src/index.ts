@@ -1,4 +1,5 @@
 import { buildApp } from './app.js';
+import { assertAuthConfig } from './auth.js';
 import { assertImageBackendReady } from './imageBackend.js';
 import { startValopankkiDiscovery, type DiscoveryHandle } from './discovery.js';
 
@@ -14,6 +15,8 @@ app.addHook('onClose', async () => {
 });
 
 try {
+  // Refuse to start with mock test tokens outside development and test.
+  assertAuthConfig();
   // Fail at start-up, not on the first upload, if WORK_BACKEND cannot work here.
   await assertImageBackendReady();
   await app.listen({ port, host });

@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { apiFetch, SIGNED_OUT_EVENT } from './api.js';
+
+describe('apiFetch', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubResponse(status: number) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status })),
+    );
+  }
+
+  it('dispatches the signed-out event when the API answers 401', async () => {
+    const target = new EventTarget();
+    vi.stubGlobal('window', target);
+    stubResponse(401);
+    const received: Event[] = [];
+    target.addEventListener(SIGNED_OUT_EVENT, (event) => received.push(event));
+
+    const res = await apiFetch('/api/v1/assets');
+
+    expect(res.status).toBe(401);
+    expect(received).toHaveLength(1);
+  });
+
+  it('does not dispatch the event for other answers, and sends the session cookie', async () => {
+    const target = new EventTarget();
+    vi.stubGlobal('window', target);
+    stubResponse(403);
+    const received: Event[] = [];
+    target.addEventListener(SIGNED_OUT_EVENT, (event) => received.push(event));
+
+    const res = await apiFetch('/api/v1/assets');
+
+    expect(res.status).toBe(403);
+    expect(received).toHaveLength(0);
+    const fetchMock = vi.mocked(globalThis.fetch);
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ credentials: 'include' });
+  });
+});

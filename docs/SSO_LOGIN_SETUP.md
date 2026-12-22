@@ -43,6 +43,7 @@ Log in to your Tunnus instance and create a new OAuth 2.0 client with these sett
 - `openid` (required for OIDC)
 - `profile` (name, picture, etc.)
 - `email` (email address; optional, since an account may have none. Valopankki stores no address for such an account)
+- `groups` (the Valopankki rights claims, `valopankki-*`; Valopankki reads the user's rights from these)
 
 **Token Settings:**
 
@@ -88,8 +89,8 @@ Verify this matches what you registered in Tunnus OIDC.
 3. `/oauth/authorize` relays to `{OIDC_ISSUER}/auth`
 4. User authenticates at Tunnus
 5. Tunnus redirects back to `/auth/callback` with authorization code
-6. `/auth/callback` exchanges code for access token via `/oauth/token`
-7. Access token is stored in browser localStorage
+6. `/auth/callback` exchanges code for tokens (the API calls Tunnus's token endpoint)
+7. The API keeps the tokens in a server-side session and sets an httpOnly `session_token` cookie
 8. User is redirected to main application
 
 ### Technical Details
@@ -101,15 +102,18 @@ Verify this matches what you registered in Tunnus OIDC.
 - Code challenge (SHA-256 hash) is sent to authorization server
 - Code verifier is sent back during token exchange
 
-**Token Storage:**
+**Session Storage:**
 
-- Access token stored in localStorage
-- Automatically cleared on expiration (default 1 hour)
-- Included in `Authorization: Bearer {token}` header for API calls
+- The tokens never reach the browser. They are kept in the API's `oidc_sessions` table
+- The browser holds only the `session_token` cookie: HttpOnly, SameSite=Lax, Secure in production, 24 hours
+- The API answers 401 once the session has expired, and the web app then shows sign-in
+- Rights come from the session's `groups` claim, evaluated per request for the active parish
+- Requests may instead carry `Authorization: Bearer {token}`; such a request is authenticated by that token alone
+- State-changing requests that use the cookie must send the `X-Parish-Slug` header (the web client always does); otherwise the API answers 403 `CSRF_HEADER_REQUIRED`
 
 **Logout:**
 
-- Clears stored access token
+- Deletes the server-side session and clears the `session_token` cookie
 - Redirects to login page
 - Note: Tunnus session remains active (SSO across apps)
 
@@ -157,8 +161,8 @@ Verify this matches what you registered in Tunnus OIDC.
 
 **API Integration** (`api.ts`):
 
-- Automatically includes real OIDC token or falls back to mock token
-- Transparent to API callers
+- Every call goes through `apiFetch`, which sends the session cookie with the request
+- A 401 response dispatches `valopankki:signed-out`, and the app shows the login page
 
 ## Callback URL Reference
 
@@ -191,11 +195,11 @@ https://valopankki.riihimaenseurakunta.fi/auth/callback?code=abc123...&state=xyz
 
 ### "PKCE code verifier not found" Error
 
-**Cause:** Browser localStorage not available or corrupted
+**Cause:** The `oauth_code_verifier` cookie was blocked, expired or cleared before the callback
 **Solution:**
 
-1. Check browser privacy settings allow localStorage
-2. Clear browser storage and try again
+1. Check browser privacy settings allow cookies from this site
+2. Clear browser cookies and try again
 3. Try a different browser
 
 ### Token Exchange Fails
@@ -210,12 +214,12 @@ https://valopankki.riihimaenseurakunta.fi/auth/callback?code=abc123...&state=xyz
 
 ### Access Token Not Sent to API
 
-**Cause:** Token may have expired or not been stored
+**Cause:** The session cookie may have expired, or the browser may not be sending it
 **Solution:**
 
 1. Check browser console for auth errors
-2. Clear localStorage and re-login
-3. Verify API calls include `Authorization` header
+2. Sign in again
+3. Verify API calls include the `session_token` cookie (`credentials: 'include'`)
 
 ## Development vs Production
 
@@ -250,25 +254,22 @@ PORT=3000
 HOST=0.0.0.0
 ```
 
-## Fallback: Mock Tokens for Development
+## Test Sign-ins (Development and Test Only)
 
-If OIDC is not available, the app falls back to mock tokens. This allows local development without a Tunnus instance:
+The API accepts `mock:` bearer tokens, used by the automated tests and by local API tooling, only when both conditions hold:
 
-```typescript
-// Development mock token (superuser)
-Bearer mock:super-admin:paakayttaja@riihimaenseurakunta.fi:...
-```
+- `AUTH_TEST_TOKENS=true`
+- `NODE_ENV` is exactly `development` or `test` (an unset `NODE_ENV` does not count)
 
-**To disable mock token fallback and require real OIDC:**
+With either condition missing, a `mock:` token is rejected with 401 before any call to Tunnus. The API refuses to start when `AUTH_TEST_TOKENS=true` is set with any other `NODE_ENV`. The web app has no test sign-in: it always uses Tunnus.
 
-- Modify `api.ts` to remove fallback logic
-- Or set a stricter auth check in app startup
+The API's own test suite sets `AUTH_TEST_TOKENS=true` in `packages/api/vitest.config.ts`.
 
 ## Security Considerations
 
 1. **PKCE is required** for public clients to prevent authorization code interception
 2. **Access tokens are short-lived** (default 1 hour) to limit exposure window
-3. **Tokens stored in localStorage** are accessible to JavaScript (consider XSS mitigation)
+3. **Tokens stay on the server.** The browser holds only an httpOnly session cookie, which page scripts cannot read
 4. **CORS is configured** to allow cross-origin requests from web frontend
 5. **Bearer tokens in Authorization header** are sent over HTTPS in production
 6. **State parameter** prevents CSRF attacks during authorization

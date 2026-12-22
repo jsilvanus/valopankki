@@ -132,7 +132,7 @@ export function createOIDCService(): OIDCService {
     redirectUri:
       process.env.OIDC_REDIRECT_URI ||
       `${process.env.PUBLIC_URL || 'https://localhost:3000'}/api/auth/callback`,
-    scope: ['openid', 'email', 'profile'],
+    scope: ['openid', 'email', 'profile', 'groups'],
     jwksUri: `${(process.env.OIDC_ISSUER || 'https://tunnus.riihimaenseurakunta.fi').replace(/\/$/, '')}/jwks`,
   });
 }
