@@ -17,6 +17,7 @@ import { usageRoutes } from './routes/usage.js';
 import { adminRoutes } from './routes/admin.js';
 import { notificationRoutes } from './routes/notifications.js';
 import { personalRoutes } from './routes/personal.js';
+import { meRoutes } from './routes/me.js';
 import { parishRoutes } from './routes/parishes.js';
 import { mountMcpHttp } from './mcp/http.js';
 import { registerAuthRoutes } from './routes/auth.js';
@@ -128,6 +129,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(usageRoutes, { prefix: '/api/v1/usage-logs' });
   await app.register(notificationRoutes, { prefix: '/api/v1/notifications' });
   await app.register(personalRoutes, { prefix: '/api/v1/personal' });
+  await app.register(meRoutes, { prefix: '/api/v1/me' });
   await app.register(parishRoutes, { prefix: '/api/v1/parishes' });
 
   // 7. Superuser & Tenant Control API
