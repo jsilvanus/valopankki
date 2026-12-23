@@ -86,4 +86,22 @@ describe('Parish created only for a person with rights there', () => {
     const created = await prisma.organization.findUnique({ where: { slug } });
     expect(created).toBeNull();
   });
+
+  it('creates an organization for a parish whose slug has an underscore, for a person with rights there', async () => {
+    const slug = `foo_bar_${Date.now()}`;
+    const { prisma } = await import('./db.js');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me',
+      headers: {
+        authorization: `Bearer mock:sub-underscore:u@riihimaenseurakunta.fi:Ulla Underscore:parish/${slug}/valopankki-all-admin`,
+        'x-parish-slug': slug,
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().role).toBe('admin');
+    const created = await prisma.organization.findUnique({ where: { slug } });
+    expect(created).not.toBeNull();
+    await prisma.organization.delete({ where: { slug } });
+  });
 });

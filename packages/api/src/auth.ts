@@ -305,7 +305,8 @@ function authRequired(): Refusal {
   };
 }
 
-const PARISH_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+// The same characters the Tunnus group names allow (see parseValopankkiGroup).
+const PARISH_SLUG_PATTERN = /^[a-z0-9_-]{1,100}$/;
 
 const findOrganization = (slug: string) =>
   withOrganizationSlug(slug, (tx) => tx.organization.findUnique({ where: { slug } }));
