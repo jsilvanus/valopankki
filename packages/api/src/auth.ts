@@ -451,7 +451,10 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
         typeof (err as { code?: unknown } | null)?.code === 'string'
           ? (err as { code: string }).code
           : undefined;
-      request.log.error({ errorName, errorCode }, 'Authentication failed after the session was read');
+      request.log.error(
+        { errorName, errorCode },
+        'Authentication failed after the session was read',
+      );
       return reply.status(500).send({
         statusCode: 500,
         error: 'Internal Server Error',
