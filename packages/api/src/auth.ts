@@ -442,12 +442,21 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
           isSuperuser || evaluateAccess(parsedRights, parishSlug, collection, requiredLevel),
       };
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Invalid token';
-      return reply.status(401).send({
-        statusCode: 401,
-        error: 'Unauthorized',
-        message: msg,
-        code: 'AUTH_FAILED',
+      // A failure here is on the server side (for example a database error while the user or
+      // organization is looked up), not a bad sign-in. A 401 would send the browser back to the
+      // sign-in page, so answer 500. Only the error name and code are logged, never the message
+      // or any user data.
+      const errorName = err instanceof Error ? err.name : 'UnknownError';
+      const errorCode =
+        typeof (err as { code?: unknown } | null)?.code === 'string'
+          ? (err as { code: string }).code
+          : undefined;
+      request.log.error({ errorName, errorCode }, 'Authentication failed after the session was read');
+      return reply.status(500).send({
+        statusCode: 500,
+        error: 'Internal Server Error',
+        message: 'Authentication could not be completed. Try again later.',
+        code: 'AUTH_INTERNAL',
       });
     }
   };
