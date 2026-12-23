@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { prisma } from './db.js';
+import { randomUUID } from 'node:crypto';
+import { prisma, withOrganizationSlug } from './db.js';
 import { findActiveSession } from './services/webSession.js';
 
 export type RightsLevel = 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
@@ -304,6 +305,51 @@ function authRequired(): Refusal {
   };
 }
 
+/**
+ * Finds the organization for a parish slug, creating it on first use. Runs under the slug-only
+ * tenant context from db.ts, so the lookup works for the non-superuser application role. A
+ * new organization is inserted under the id the same transaction sets as its tenant context.
+ */
+async function ensureOrganization(slug: string) {
+  const find = (tx: Parameters<Parameters<typeof withOrganizationSlug>[1]>[0]) =>
+    tx.organization.findUnique({ where: { slug } });
+
+  const existing = await withOrganizationSlug(slug, find);
+  if (existing) return existing;
+
+  try {
+    return await withOrganizationSlug(slug, async (tx) => {
+      const id = randomUUID();
+      await tx.$executeRawUnsafe(`SELECT set_config('app.current_org_id', $1, true)`, id);
+      return tx.organization.create({
+        data: {
+          id,
+          slug,
+          name: `${slug.charAt(0).toUpperCase() + slug.slice(1)}n seurakunta`,
+        },
+      });
+    });
+  } catch (err: unknown) {
+    // Another request created the same parish first: read the row it made.
+    if (databaseErrorCode(err) !== 'P2002') throw err;
+    const created = await withOrganizationSlug(slug, find);
+    if (!created) throw err;
+    return created;
+  }
+}
+
+/**
+ * The error code of a failed database query, such as Prisma's P2002 or the PostgreSQL SQLSTATE
+ * (42501 for a row-level security refusal). Prisma's unknown-request errors carry the SQLSTATE
+ * only inside their message, so it is read from there; the message itself is never logged.
+ */
+function databaseErrorCode(err: unknown): string | undefined {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === 'string') return code;
+  const message = err instanceof Error ? err.message : '';
+  return /code: "([0-9A-Z]{5})"/.exec(message)?.[1];
+}
+
 function hasParishHeader(request: FastifyRequest): boolean {
   const value = request.headers['x-parish-slug'];
   return typeof value === 'string' && value.trim() !== '';
@@ -407,15 +453,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       }
 
       // Ensure Organization exists in database for this parish slug
-      let org = await prisma.organization.findUnique({ where: { slug: parishSlug } });
-      if (!org) {
-        org = await prisma.organization.create({
-          data: {
-            slug: parishSlug,
-            name: `${parishSlug.charAt(0).toUpperCase() + parishSlug.slice(1)}n seurakunta`,
-          },
-        });
-      }
+      const org = await ensureOrganization(parishSlug);
 
       // Sync user record. Found by sub only; an address may be absent.
       const user = await prisma.user.upsert({
@@ -447,10 +485,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       // sign-in page, so answer 500. Only the error name and code are logged, never the message
       // or any user data.
       const errorName = err instanceof Error ? err.name : 'UnknownError';
-      const errorCode =
-        typeof (err as { code?: unknown } | null)?.code === 'string'
-          ? (err as { code: string }).code
-          : undefined;
+      const errorCode = databaseErrorCode(err);
       request.log.error(
         { errorName, errorCode },
         'Authentication failed after the session was read',
