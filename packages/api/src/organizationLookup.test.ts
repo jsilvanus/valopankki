@@ -75,3 +75,36 @@ describe('Organization lookup by parish slug under RLS', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('Tenant context does not outlive its transaction', () => {
+  const appPrisma = new PrismaClient({
+    datasources: {
+      db: { url: 'postgresql://valopankki_app:valopankki_app@localhost:5433/valopankki' },
+    },
+  });
+  afterAll(async () => {
+    await appPrisma.$disconnect();
+  });
+
+  it('the slug context is gone for the next query on the same connection', async () => {
+    const slug = `lookup-leak-${Date.now()}`;
+    const admin = new PrismaClient({
+      datasources: { db: { url: 'postgresql://valopankki:valopankki@localhost:5433/valopankki' } },
+    });
+    await admin.organization.create({ data: { name: 'L', slug } });
+    try {
+      const inside = await withOrganizationSlug(
+        slug,
+        (tx) => tx.organization.findUnique({ where: { slug } }),
+        appPrisma,
+      );
+      expect(inside?.slug).toBe(slug);
+      // Outside the transaction, with the pool free to reuse the same connection, nothing is visible.
+      const outside = await appPrisma.organization.findMany({ where: { slug } });
+      expect(outside).toEqual([]);
+    } finally {
+      await admin.organization.deleteMany({ where: { slug } });
+      await admin.$disconnect();
+    }
+  });
+});
