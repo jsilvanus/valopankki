@@ -305,12 +305,28 @@ function authRequired(): Refusal {
   };
 }
 
+const PARISH_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+const findOrganization = (slug: string) =>
+  withOrganizationSlug(slug, (tx) => tx.organization.findUnique({ where: { slug } }));
+
+/**
+ * Finds the organization for a parish slug without creating it. Used when the person has no
+ * rights there, so a request with an invented slug cannot create an organization.
+ */
+async function lookupOrganization(slug: string) {
+  if (!PARISH_SLUG_PATTERN.test(slug)) return null;
+  return findOrganization(slug);
+}
+
 /**
  * Finds the organization for a parish slug, creating it on first use. Runs under the slug-only
  * tenant context from db.ts, so the lookup works for the non-superuser application role. A
  * new organization is inserted under the id the same transaction sets as its tenant context.
+ * Only called for a person who holds rights in that parish.
  */
 async function ensureOrganization(slug: string) {
+  if (!PARISH_SLUG_PATTERN.test(slug)) return null;
   const find = (tx: Parameters<Parameters<typeof withOrganizationSlug>[1]>[0]) =>
     tx.organization.findUnique({ where: { slug } });
 
@@ -435,7 +451,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       if (!parishSlug) {
         // Find first parish specified in rights, or default to 'riihimaki'
         const found = parsedRights.find((r) => r.parish);
-        parishSlug = found?.parish || 'riihimaki';
+        parishSlug = found?.parish?.toLowerCase() || 'riihimaki';
       }
 
       // Check if user has required level (superusers always have full access).
@@ -452,8 +468,22 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
         });
       }
 
-      // Ensure Organization exists in database for this parish slug
-      const org = await ensureOrganization(parishSlug);
+      // Organization for this parish. Created only for a person with rights there. Anyone else
+      // gets the existing organization if there is one, and otherwise a refusal, so an invented
+      // slug never creates a parish.
+      const org = hasAccess
+        ? await ensureOrganization(parishSlug)
+        : await lookupOrganization(parishSlug);
+      // Only the routes that do not enforce rights (requireAuthenticated) reach here without an
+      // organization. They do not use orgId for tenant data.
+      if (!org && enforce) {
+        return reply.status(403).send({
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'No such parish for this account',
+          code: 'PARISH_UNAVAILABLE',
+        });
+      }
 
       // Sync user record. Found by sub only; an address may be absent.
       const user = await prisma.user.upsert({
@@ -473,7 +503,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
         email: payload.email,
         name: payload.name,
         parishSlug,
-        orgId: org.id,
+        orgId: org?.id ?? '',
         isSuperuser,
         rights: parsedRights,
         canAccess: (collection: string, requiredLevel: RightsLevel) =>

@@ -23,14 +23,17 @@ export const meRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
     async (request) => {
       const auth = request.auth!;
-      const org = await withTenant(auth.orgId, (tx) =>
-        tx.organization.findUnique({ where: { id: auth.orgId }, select: { name: true } }),
-      );
+      // No organization for this parish means no tenant to read: show the slug instead.
+      const org = auth.orgId
+        ? await withTenant(auth.orgId, (tx) =>
+            tx.organization.findUnique({ where: { id: auth.orgId }, select: { name: true } }),
+          )
+        : null;
 
       // Highest right that applies to this parish. A right with no parish applies everywhere.
       let best: RightsLevel | null = null;
       for (const right of auth.rights) {
-        if (right.parish !== null && right.parish !== auth.parishSlug) continue;
+        if (right.parish !== null && right.parish.toLowerCase() !== auth.parishSlug) continue;
         if (best === null || LEVEL_RANK[right.level] > LEVEL_RANK[best]) best = right.level;
       }
       const role: RightsLevel = auth.isSuperuser ? 'admin' : (best ?? 'viewer');

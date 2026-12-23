@@ -54,3 +54,36 @@ describe('GET /api/v1/me', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe('Parish created only for a person with rights there', () => {
+  let app: FastifyInstance;
+
+  beforeAll(async () => {
+    app = await buildApp();
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('answers an invented parish slug without creating an organization for it', async () => {
+    const slug = `invented-${Date.now()}`;
+    const { prisma } = await import('./db.js');
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me',
+      headers: {
+        authorization:
+          'Bearer mock:sub-invent:invent@riihimaenseurakunta.fi:Anna Invent:parish/kuopio/valopankki-all-admin',
+        'x-parish-slug': slug,
+      },
+    });
+    // The person is known, but gets no parish organization and no rights in this one.
+    expect(res.statusCode).toBe(200);
+    expect(res.json().role).toBe('viewer');
+    expect(res.json().parishName).toBe(slug);
+    const created = await prisma.organization.findUnique({ where: { slug } });
+    expect(created).toBeNull();
+  });
+});

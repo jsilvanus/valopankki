@@ -2,9 +2,9 @@
 -- the organizations policy alone, that lookup returns nothing for the application role and
 -- the insert that follows is refused, so every session read failed with a server error.
 --
--- The slug lookup is allowed only for the one slug the request names (set transaction-locally
--- by the application), and a new row may only be inserted under the id the same transaction
--- sets as its tenant context. Listing or reading other parishes stays closed.
+-- A separate read-only policy lets a transaction see the one organization whose slug the
+-- application has set as context. Writes stay tied to the tenant id: a new row may only be
+-- inserted under the id the same transaction sets. Listing or reading other parishes stays closed.
 CREATE OR REPLACE FUNCTION get_current_org_slug() RETURNS text AS $$
 BEGIN
   RETURN NULLIF(current_setting('app.current_org_slug', true), '');
@@ -17,8 +17,9 @@ DROP POLICY IF EXISTS org_tenant_isolation ON "organizations";
 
 CREATE POLICY org_tenant_isolation ON "organizations"
   FOR ALL
-  USING (
-    "id" = get_current_org_id()
-    OR ("slug" = get_current_org_slug() AND get_current_org_slug() IS NOT NULL)
-  )
+  USING ("id" = get_current_org_id())
   WITH CHECK ("id" = get_current_org_id());
+
+CREATE POLICY org_slug_lookup ON "organizations"
+  FOR SELECT
+  USING ("slug" = get_current_org_slug() AND get_current_org_slug() IS NOT NULL);
