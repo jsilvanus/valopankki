@@ -91,12 +91,12 @@ export const Header: React.FC<HeaderProps> = ({
 
           <div
             className="user-profile-pill"
-            title={`${user.name} (${user.role}${user.isSuperAdmin ? ' • Superadmin' : ''})`}
+            title={`${user.name || user.email || ''} (${user.role}${user.isSuperAdmin ? ' • Superadmin' : ''})`}
           >
             <div className="user-avatar">
               <UserIcon size={14} />
             </div>
-            <span className="user-name">{user.name.split(' ')[0]}</span>
+            <span className="user-name">{(user.name || user.email || '').split(' ')[0]}</span>
             <span className="user-role-tag">{user.role}</span>
           </div>
 

@@ -7,6 +7,7 @@ import type {
   NotificationDelivery,
   PersonalGroup,
   Collection,
+  UserProfile,
 } from './types.js';
 import { SAMPLE_ASSETS, SAMPLE_BRAND_KIT, SAMPLE_USAGE_LOGS } from './sampleData.js';
 import { getBasePath } from './basePath.js';
@@ -739,4 +740,14 @@ export async function restorePersonalAsset(id: string): Promise<Asset> {
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return await res.json();
+}
+
+/** The signed-in person in the active parish, as the server sees them. */
+export async function fetchCurrentUser(): Promise<UserProfile> {
+  const res = await apiFetch(`${API_BASE}/api/v1/me`, {
+    headers: getHeaders({ Accept: 'application/json' }),
+    credentials: 'include',
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as UserProfile;
 }
