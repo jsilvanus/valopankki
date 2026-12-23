@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { prisma } from './db.js';
+import { randomUUID } from 'node:crypto';
+import { prisma, withOrganizationSlug } from './db.js';
 import { findActiveSession } from './services/webSession.js';
 
 export type RightsLevel = 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
@@ -304,6 +305,68 @@ function authRequired(): Refusal {
   };
 }
 
+// The same characters the Tunnus group names allow (see parseValopankkiGroup).
+const PARISH_SLUG_PATTERN = /^[a-z0-9_-]{1,100}$/;
+
+const findOrganization = (slug: string) =>
+  withOrganizationSlug(slug, (tx) => tx.organization.findUnique({ where: { slug } }));
+
+/**
+ * Finds the organization for a parish slug without creating it. Used when the person has no
+ * rights there, so a request with an invented slug cannot create an organization.
+ */
+async function lookupOrganization(slug: string) {
+  if (!PARISH_SLUG_PATTERN.test(slug)) return null;
+  return findOrganization(slug);
+}
+
+/**
+ * Finds the organization for a parish slug, creating it on first use. Runs under the slug-only
+ * tenant context from db.ts, so the lookup works for the non-superuser application role. A
+ * new organization is inserted under the id the same transaction sets as its tenant context.
+ * Only called for a person who holds rights in that parish.
+ */
+async function ensureOrganization(slug: string) {
+  if (!PARISH_SLUG_PATTERN.test(slug)) return null;
+  const find = (tx: Parameters<Parameters<typeof withOrganizationSlug>[1]>[0]) =>
+    tx.organization.findUnique({ where: { slug } });
+
+  const existing = await withOrganizationSlug(slug, find);
+  if (existing) return existing;
+
+  try {
+    return await withOrganizationSlug(slug, async (tx) => {
+      const id = randomUUID();
+      await tx.$executeRawUnsafe(`SELECT set_config('app.current_org_id', $1, true)`, id);
+      return tx.organization.create({
+        data: {
+          id,
+          slug,
+          name: `${slug.charAt(0).toUpperCase() + slug.slice(1)}n seurakunta`,
+        },
+      });
+    });
+  } catch (err: unknown) {
+    // Another request created the same parish first: read the row it made.
+    if (databaseErrorCode(err) !== 'P2002') throw err;
+    const created = await withOrganizationSlug(slug, find);
+    if (!created) throw err;
+    return created;
+  }
+}
+
+/**
+ * The error code of a failed database query, such as Prisma's P2002 or the PostgreSQL SQLSTATE
+ * (42501 for a row-level security refusal). Prisma's unknown-request errors carry the SQLSTATE
+ * only inside their message, so it is read from there; the message itself is never logged.
+ */
+function databaseErrorCode(err: unknown): string | undefined {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (typeof code === 'string') return code;
+  const message = err instanceof Error ? err.message : '';
+  return /code: "([0-9A-Z]{5})"/.exec(message)?.[1];
+}
+
 function hasParishHeader(request: FastifyRequest): boolean {
   const value = request.headers['x-parish-slug'];
   return typeof value === 'string' && value.trim() !== '';
@@ -389,7 +452,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       if (!parishSlug) {
         // Find first parish specified in rights, or default to 'riihimaki'
         const found = parsedRights.find((r) => r.parish);
-        parishSlug = found?.parish || 'riihimaki';
+        parishSlug = found?.parish?.toLowerCase() || 'riihimaki';
       }
 
       // Check if user has required level (superusers always have full access).
@@ -406,14 +469,20 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
         });
       }
 
-      // Ensure Organization exists in database for this parish slug
-      let org = await prisma.organization.findUnique({ where: { slug: parishSlug } });
-      if (!org) {
-        org = await prisma.organization.create({
-          data: {
-            slug: parishSlug,
-            name: `${parishSlug.charAt(0).toUpperCase() + parishSlug.slice(1)}n seurakunta`,
-          },
+      // Organization for this parish. Created only for a person with rights there. Anyone else
+      // gets the existing organization if there is one, and otherwise a refusal, so an invented
+      // slug never creates a parish.
+      const org = hasAccess
+        ? await ensureOrganization(parishSlug)
+        : await lookupOrganization(parishSlug);
+      // Only the routes that do not enforce rights (requireAuthenticated) reach here without an
+      // organization. They do not use orgId for tenant data.
+      if (!org && enforce) {
+        return reply.status(403).send({
+          statusCode: 403,
+          error: 'Forbidden',
+          message: 'No such parish for this account',
+          code: 'PARISH_UNAVAILABLE',
         });
       }
 
@@ -435,7 +504,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
         email: payload.email,
         name: payload.name,
         parishSlug,
-        orgId: org.id,
+        orgId: org?.id ?? '',
         isSuperuser,
         rights: parsedRights,
         canAccess: (collection: string, requiredLevel: RightsLevel) =>
@@ -447,10 +516,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       // sign-in page, so answer 500. Only the error name and code are logged, never the message
       // or any user data.
       const errorName = err instanceof Error ? err.name : 'UnknownError';
-      const errorCode =
-        typeof (err as { code?: unknown } | null)?.code === 'string'
-          ? (err as { code: string }).code
-          : undefined;
+      const errorCode = databaseErrorCode(err);
       request.log.error(
         { errorName, errorCode },
         'Authentication failed after the session was read',

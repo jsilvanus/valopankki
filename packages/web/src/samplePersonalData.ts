@@ -1,5 +1,15 @@
 import type { PersonalGroup, UserProfile } from './types.js';
 
+/** Shown only until the signed-in person has been loaded: no name, no rights. */
+export const PENDING_USER: UserProfile = {
+  id: '',
+  name: '',
+  email: null,
+  role: 'viewer',
+  isSuperAdmin: false,
+};
+
+/** Sample person for the sample assets only. Not the signed-in person. */
 export const CURRENT_USER: UserProfile = {
   id: 'usr-default-me',
   name: 'Antti Työntekijä',

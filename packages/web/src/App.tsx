@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import type { Asset, ActiveTab, LibraryViewMode, PersonalGroup, Collection } from './types.js';
+import type {
+  Asset,
+  ActiveTab,
+  LibraryViewMode,
+  PersonalGroup,
+  Collection,
+  UserProfile,
+} from './types.js';
 import {
   fetchAssets,
   fetchPersonalGroups,
@@ -13,7 +20,7 @@ import {
   createValopankkiCollection,
 } from './api.js';
 import { SAMPLE_ASSETS } from './sampleData.js';
-import { CURRENT_USER, INITIAL_PERSONAL_GROUPS } from './samplePersonalData.js';
+import { CURRENT_USER, INITIAL_PERSONAL_GROUPS, PENDING_USER } from './samplePersonalData.js';
 import { INITIAL_COLLECTIONS } from './sampleCollections.js';
 import { exportValoBundle } from './utils/valoBundle.js';
 import { Header } from './components/Header.js';
@@ -26,6 +33,7 @@ import { CameraModal } from './components/CameraModal.js';
 import { AssetDetailModal } from './components/AssetDetailModal.js';
 import { UploadModal } from './components/UploadModal.js';
 import { Check } from 'lucide-react';
+import { fetchCurrentUser } from './api.js';
 
 export function App() {
   // Navigation: Omat | Kirjasto | Ilme | Hallinta
@@ -35,7 +43,23 @@ export function App() {
   const [showDeletedPersonal, setShowDeletedPersonal] = useState(false);
 
   // User & personal groups
-  const [currentUser] = useState(CURRENT_USER);
+  const [currentUser, setCurrentUser] = useState<UserProfile>(PENDING_USER);
+  // The name shown is the signed-in person's; the email stands in when the account has no name.
+  const currentName = currentUser.name || currentUser.email || '';
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentUser()
+      .then((me) => {
+        if (!cancelled) setCurrentUser(me);
+      })
+      .catch((err: unknown) => {
+        console.warn('Could not load the signed-in user:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [personalGroups, setPersonalGroups] = useState<PersonalGroup[]>(INITIAL_PERSONAL_GROUPS);
   const [activeGroupId, setActiveGroupId] = useState<string | null>(
     INITIAL_PERSONAL_GROUPS[0]?.id || null,
@@ -162,7 +186,7 @@ export function App() {
       // Local fallback creation
       const title = (formData.get('title') as string) || 'Uusi kuva';
       const isPersonal = formData.get('isPersonal') === 'true';
-      const photographer = (formData.get('photographer') as string) || currentUser.name;
+      const photographer = (formData.get('photographer') as string) || currentName;
       const created: Asset = {
         id: `asset-local-${Date.now()}`,
         title,
@@ -205,7 +229,7 @@ export function App() {
             ? {
                 ...a,
                 isPersonal: false,
-                photographer: a.photographer || currentUser.name,
+                photographer: a.photographer || currentName,
               }
             : a,
         ),
@@ -240,7 +264,7 @@ export function App() {
     formData.append('kind', 'photo');
     formData.append('isPersonal', 'true');
     if (activeGroupId) formData.append('personalGroupId', activeGroupId);
-    formData.append('photographer', currentUser.name);
+    formData.append('photographer', currentName);
     handleUploadSubmit(formData);
   };
 
@@ -252,7 +276,7 @@ export function App() {
       formData.append('kind', 'photo');
       formData.append('isPersonal', 'true');
       if (activeGroupId) formData.append('personalGroupId', activeGroupId);
-      formData.append('photographer', currentUser.name);
+      formData.append('photographer', currentName);
       setTimeout(() => {
         handleUploadSubmit(formData);
       }, idx * 100);
@@ -469,13 +493,7 @@ export function App() {
 
       {/* Live WebRTC Camera Modal */}
       {isLiveCameraOpen && (
-        <CameraModal
-          onClose={() => setIsLiveCameraOpen(false)}
-          onCapture={handleCameraCapture}
-          onFallbackToNativeInput={() => {
-            setIsLiveCameraOpen(false);
-          }}
-        />
+        <CameraModal onClose={() => setIsLiveCameraOpen(false)} onCapture={handleCameraCapture} />
       )}
 
       {/* Toast Feedback */}
