@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { Asset } from '../types.js';
+import { fetchAssetDetail } from '../api.js';
 import { X, Download, Copy, Trash2, Check, Sparkles, Palette, Info } from 'lucide-react';
 
 interface AssetDetailModalProps {
@@ -35,9 +36,29 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
     setTimeout(() => setCopiedCanva(false), 2500);
   };
 
+  // Lists leave out the download addresses; the detail has the master and every size.
+  const [detailed, setDetailed] = useState<Asset | null>(null);
+  const [downloadNote, setDownloadNote] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    fetchAssetDetail(asset.id).then((detail) => {
+      if (alive && detail) setDetailed(detail);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [asset.id]);
+  const source = detailed ?? asset;
+
   const handleDownloadVariant = (name: string, format: Asset['format'] | 'webp', url?: string) => {
+    // Never saves the 320 px thumbnail under another name: no address means no download.
+    if (!url) {
+      setDownloadNote('Tiedostoa ei saatu ladattua. Yritä uudelleen hetken kuluttua.');
+      return;
+    }
+    setDownloadNote(null);
     const link = document.createElement('a');
-    link.href = url || asset.originalDownloadUrl || asset.previewUrl || '';
+    link.href = url;
     link.download = `${asset.title
       .normalize('NFKD')
       .replace(/[\u0300-\u036f]/g, '')
@@ -216,12 +237,17 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                   <Download size={14} style={{ display: 'inline', marginRight: '4px' }} />
                   Lataa formaatit ja koot
                 </h4>
+                {downloadNote && (
+                  <p role="alert" className="variant-download-note">
+                    {downloadNote}
+                  </p>
+                )}
                 <div className="variant-buttons-list">
                   <button
                     type="button"
                     className="variant-btn"
                     onClick={() =>
-                      handleDownloadVariant('master', asset.format, asset.originalDownloadUrl)
+                      handleDownloadVariant('master', asset.format, source.originalDownloadUrl)
                     }
                   >
                     <span>Alkuperäinen Master ({asset.format.toUpperCase()})</span>
@@ -235,7 +261,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                       handleDownloadVariant(
                         'preview-1080p',
                         'webp',
-                        getAssetVariantUrl(asset, 'preview_1080p'),
+                        getAssetVariantUrl(source, 'preview_1080p'),
                       )
                     }
                   >
@@ -250,7 +276,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                       handleDownloadVariant(
                         'thumb-320',
                         'webp',
-                        getAssetVariantUrl(asset, 'thumb_320'),
+                        getAssetVariantUrl(source, 'thumb_320'),
                       )
                     }
                   >
@@ -265,7 +291,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                       handleDownloadVariant(
                         '16-9',
                         'webp',
-                        getAssetVariantUrl(asset, 'landscape_16_9'),
+                        getAssetVariantUrl(source, 'landscape_16_9'),
                       )
                     }
                   >
@@ -280,7 +306,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                       handleDownloadVariant(
                         '9-16-stories',
                         'webp',
-                        getAssetVariantUrl(asset, 'portrait_9_16'),
+                        getAssetVariantUrl(source, 'portrait_9_16'),
                       )
                     }
                   >
@@ -295,7 +321,7 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                       handleDownloadVariant(
                         '1-1-square',
                         'webp',
-                        getAssetVariantUrl(asset, 'square_1_1'),
+                        getAssetVariantUrl(source, 'square_1_1'),
                       )
                     }
                   >

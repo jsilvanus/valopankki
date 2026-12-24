@@ -150,11 +150,12 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
-  // Upload endpoint (requires uploader rights)
+  // Upload endpoint. Uploader rights may upload files anywhere they are allowed. Users and viewers
+  // may only take a camera photo, which the server files in their own folder (see below).
   app.post(
     '/upload',
     {
-      preHandler: [requireAuth('all', 'uploader')],
+      preHandler: [requireAuth('all', 'viewer')],
       schema: {
         description:
           'Upload a new media asset (SVG, PNG, JPEG, WebP) with automated variant generation',
@@ -194,6 +195,16 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       // A photo taken with the camera always goes to the person's own folder, whatever folder the
       // page has open. The server decides this, not the page.
       const fromCamera = fields.captureSource?.value === 'camera';
+      // Only camera photos are open to users and viewers. Files, and any other folder, need uploader.
+      if (!fromCamera && !auth.canAccess('all', 'uploader')) {
+        return reply.status(403).send({
+          statusCode: 403,
+          error: 'Forbidden',
+          message:
+            "Restricted: 'user' and 'viewer' rights may only take camera photos into their own folder. Uploading files requires 'uploader' rights or higher.",
+          code: 'INSUFFICIENT_RIGHTS',
+        });
+      }
       const isPersonal = fromCamera || fields.isPersonal?.value === 'true';
       const requestedGroupId = fromCamera ? null : fields.personalGroupId?.value?.trim() || null;
       const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);

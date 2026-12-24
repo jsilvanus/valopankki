@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type { Asset } from '../types.js';
+import { fetchOriginalDownloadUrl } from '../api.js';
 
 export interface ValoPackageManifest {
   version: string;
@@ -127,7 +128,15 @@ export async function exportValoBundle(
     const fileName =
       asset.fileName || `${asset.title.toLowerCase().replace(/[^a-z0-9]/g, '-')}.${asset.format}`;
 
-    const url = asset.originalDownloadUrl || asset.previewUrl || '';
+    // The package holds the original, never the 320 px thumbnail. Without a link to the original,
+    // the placeholder below is used, the same as for a failed download.
+    const url = await fetchOriginalDownloadUrl(asset).catch(() => undefined);
+    if (!url) {
+      console.warn(`No original download address for ${asset.title}`);
+      const placeholder = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><text x="20" y="50">${asset.title}</text></svg>`;
+      zip.file(fileName, placeholder);
+      continue;
+    }
     if (url.startsWith('data:')) {
       const parts = url.split(',');
       const base64Data = parts[1] || '';

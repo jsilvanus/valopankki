@@ -148,6 +148,17 @@ export async function fetchAssetDetail(id: string): Promise<Asset | null> {
   }
 }
 
+/**
+ * The address of the original file (the master). Lists leave it out, so it is asked for when a
+ * download needs it. Never falls back to the 320 px thumbnail: that would save a small picture
+ * under the name of the original.
+ */
+export async function fetchOriginalDownloadUrl(asset: Asset): Promise<string | undefined> {
+  if (asset.originalDownloadUrl) return asset.originalDownloadUrl;
+  const detail = await fetchAssetDetail(asset.id);
+  return detail?.originalDownloadUrl || undefined;
+}
+
 /** The server gives the preview as a path under its API; the page adds the address it is served at. */
 function withPreviewAddress(asset: Asset): Asset {
   if (!asset.previewUrl || !asset.previewUrl.startsWith('/')) return asset;

@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Asset, BrandKit } from '../types.js';
+import { fetchOriginalDownloadUrl } from '../api.js';
 import { Copy, Download, Palette, Type, Shield, Check } from 'lucide-react';
 
 interface BrandKitViewProps {
@@ -28,10 +29,13 @@ export const BrandKitView: React.FC<BrandKitViewProps> = ({
 }) => {
   const brandAssets = assets.filter((a) => a.isBrandAsset);
 
-  const handleDownload = (e: React.MouseEvent, asset: Asset) => {
+  const handleDownload = async (e: React.MouseEvent, asset: Asset) => {
     e.stopPropagation();
+    // Only the original is downloaded; the 320 px thumbnail is never saved as the file.
+    const url = await fetchOriginalDownloadUrl(asset).catch(() => undefined);
+    if (!url) return;
     const link = document.createElement('a');
-    link.href = asset.originalDownloadUrl || asset.previewUrl || '';
+    link.href = url;
     link.download = asset.fileName || `${asset.title}.${asset.format}`;
     document.body.appendChild(link);
     link.click();

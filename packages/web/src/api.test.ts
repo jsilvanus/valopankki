@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch, deleteAsset, SIGNED_OUT_EVENT } from './api.js';
+import { apiFetch, deleteAsset, fetchOriginalDownloadUrl, SIGNED_OUT_EVENT } from './api.js';
 
 describe('apiFetch', () => {
   afterEach(() => {
@@ -39,6 +39,48 @@ describe('apiFetch', () => {
     expect(received).toHaveLength(0);
     const fetchMock = vi.mocked(globalThis.fetch);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ credentials: 'include' });
+  });
+});
+
+describe('fetchOriginalDownloadUrl', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const listAsset = {
+    id: 'a1',
+    title: 'Kuva',
+    format: 'jpeg',
+    previewUrl: '/api/v1/assets/a1/preview',
+  } as unknown as Parameters<typeof fetchOriginalDownloadUrl>[0];
+
+  it('asks the detail for the original and never returns the thumbnail', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ originalDownloadUrl: 'https://s3.example/master.jpg' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    );
+
+    const url = await fetchOriginalDownloadUrl(listAsset);
+
+    expect(url).toBe('https://s3.example/master.jpg');
+    expect(url).not.toContain('preview');
+  });
+
+  it('returns nothing when the original cannot be reached', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+
+    const url = await fetchOriginalDownloadUrl(listAsset);
+
+    expect(url).toBeUndefined();
   });
 });
 

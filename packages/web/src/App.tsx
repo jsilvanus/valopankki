@@ -46,6 +46,8 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile>(PENDING_USER);
   // The name shown is the signed-in person's; the email stands in when the account has no name.
   const currentName = currentUser.name || currentUser.email || '';
+  // Uploader rights or higher may add files. Users and viewers may only take camera photos.
+  const canUploadFiles = ['uploader', 'editor', 'admin'].includes(currentUser.role);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,12 +195,19 @@ export function App() {
     try {
       const newAsset = await uploadAsset(formData);
       setAssets((prev) => [newAsset, ...prev]);
-      showToast(`Tiedosto "${newAsset.title}" tallennettu!`);
+      showToast(
+        previewMissing(newAsset)
+          ? `Tiedosto "${newAsset.title}" tallennettu, mutta esikatselukuvaa ei voitu luoda.`
+          : `Tiedosto "${newAsset.title}" tallennettu!`,
+      );
       return newAsset;
     } catch (err: unknown) {
       throw new Error(uploadErrorMessage(err));
     }
   };
+
+  /** The original is saved but no 320 px preview exists. SVG files never get one, by design. */
+  const previewMissing = (asset: Asset): boolean => !asset.previewUrl && asset.format !== 'svg';
 
   const uploadErrorMessage = (err: unknown): string => {
     const status = err instanceof UploadError ? err.status : -1;
@@ -286,7 +295,11 @@ export function App() {
           // The folder name is only for the message; the photo is saved either way.
         }
       }
-      showToast(`Kuva tallennettu kansioon "${folder ?? 'Oma kansio'}"`);
+      showToast(
+        previewMissing(asset)
+          ? `Kuva tallennettu kansioon "${folder ?? 'Oma kansio'}", mutta esikatselukuvaa ei voitu luoda.`
+          : `Kuva tallennettu kansioon "${folder ?? 'Oma kansio'}"`,
+      );
     } catch (err: unknown) {
       showToast(uploadErrorMessage(err));
     }
@@ -491,6 +504,8 @@ export function App() {
         onSelectGroup={setActiveGroupId}
         onFilesSelected={handleFilesFromCaptureBar}
         onOpenLiveCamera={() => setIsLiveCameraOpen(true)}
+        canUploadFiles={canUploadFiles}
+        onNativeCameraFile={handleCameraCapture}
       />
 
       {/* Asset Detail Modal */}
