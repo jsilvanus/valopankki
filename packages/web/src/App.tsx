@@ -135,20 +135,26 @@ export function App() {
         fetchPersonalGroups(),
       ]);
 
+      if (sharedData.items.length > 0 || personalData.items.length > 0) {
+        setAssets([...personalData.items, ...sharedData.items]);
+      }
+
       if (groupsData.length > 0) {
         setPersonalGroups(groupsData);
         setActiveGroupId((prev) => prev || groupsData[0]?.id || null);
       } else {
         // Nothing on the server yet: create the first folder, so captures have a real one.
-        // Shared between overlapping loads, so only one first folder is ever created.
+        // Shared between overlapping loads, so only one first folder is ever created. A person
+        // without upload rights cannot create one; the assets above still show.
         firstFolder.current ??= createPersonalGroup('Oma kansio', undefined, 72);
-        const first = await firstFolder.current;
-        setPersonalGroups([first]);
-        setActiveGroupId(first.id);
-      }
-
-      if (sharedData.items.length > 0 || personalData.items.length > 0) {
-        setAssets([...personalData.items, ...sharedData.items]);
+        try {
+          const first = await firstFolder.current;
+          setPersonalGroups([first]);
+          setActiveGroupId(first.id);
+        } catch (err) {
+          firstFolder.current = null;
+          console.warn('Could not create the first folder:', err);
+        }
       }
     } catch (err) {
       console.warn('Using local sample data:', err);

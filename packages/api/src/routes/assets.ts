@@ -148,18 +148,31 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
     async (request, reply) => {
       const auth = request.auth!;
-      const data = await request.file();
+      // Read every part before deciding anything, so a field that arrives after the file (for
+      // example captureSource) still counts.
+      const fields: Record<string, { value: string }> = {};
+      let upload: { filename: string; mimetype: string; buffer: Buffer } | null = null;
+      for await (const part of request.parts()) {
+        if (part.type === 'file') {
+          upload = {
+            filename: part.filename,
+            mimetype: part.mimetype,
+            buffer: await part.toBuffer(),
+          };
+        } else {
+          fields[part.fieldname] = { value: String(part.value) };
+        }
+      }
 
-      if (!data) {
+      if (!upload) {
         return reply.status(400).send({ error: 'No file uploaded', code: 'FILE_REQUIRED' });
       }
 
-      const buffer = await data.toBuffer();
-      const fileName = data.filename || 'asset.bin';
-      const { format, mimeType } = detectAssetFormat(fileName, data.mimetype);
+      const buffer = upload.buffer;
+      const fileName = upload.filename || 'asset.bin';
+      const { format, mimeType } = detectAssetFormat(fileName, upload.mimetype);
 
       // Extract custom fields from fields
-      const fields = data.fields as Record<string, { value: string }>;
       const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
       const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
       const isBrandAsset = fields.isBrandAsset?.value === 'true';
