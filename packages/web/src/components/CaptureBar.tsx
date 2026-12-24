@@ -9,6 +9,10 @@ interface CaptureBarProps {
   onSelectGroup: (groupId: string) => void;
   onFilesSelected: (files: File[]) => void;
   onOpenLiveCamera: () => void;
+  /** Uploader rights or higher may pick files. Users and viewers only take camera photos. */
+  canUploadFiles: boolean;
+  /** A photo from the phone's own camera app, filed in the person's own folder. */
+  onNativeCameraFile: (file: File) => void;
 }
 
 export const CaptureBar: React.FC<CaptureBarProps> = ({
@@ -18,6 +22,8 @@ export const CaptureBar: React.FC<CaptureBarProps> = ({
   onSelectGroup,
   onFilesSelected,
   onOpenLiveCamera,
+  canUploadFiles,
+  onNativeCameraFile,
 }) => {
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -27,7 +33,7 @@ export const CaptureBar: React.FC<CaptureBarProps> = ({
 
   const handleNativeCameraChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      onFilesSelected(Array.from(e.target.files));
+      onNativeCameraFile(e.target.files[0]!);
       e.target.value = '';
     }
   };
@@ -60,25 +66,27 @@ export const CaptureBar: React.FC<CaptureBarProps> = ({
       />
 
       <div className="capture-bar-pill">
-        {/* Gallery picker */}
-        <button
-          type="button"
-          className="capture-bar-btn"
-          onClick={() => galleryInputRef.current?.click()}
-          title="Tuo galleriasta / tiedostoista"
-        >
-          {latestPhoto?.previewUrl ? (
-            <img
-              className="capture-gallery-thumbnail"
-              src={latestPhoto.previewUrl}
-              alt=""
-              aria-hidden="true"
-            />
-          ) : (
-            <ImageIcon size={20} />
-          )}
-          <span className="btn-text">Galleria</span>
-        </button>
+        {/* Gallery picker: uploaders only */}
+        {canUploadFiles && (
+          <button
+            type="button"
+            className="capture-bar-btn"
+            onClick={() => galleryInputRef.current?.click()}
+            title="Tuo galleriasta / tiedostoista"
+          >
+            {latestPhoto?.previewUrl ? (
+              <img
+                className="capture-gallery-thumbnail"
+                src={latestPhoto.previewUrl}
+                alt=""
+                aria-hidden="true"
+              />
+            ) : (
+              <ImageIcon size={20} />
+            )}
+            <span className="btn-text">Galleria</span>
+          </button>
+        )}
 
         {/* Center Large Shutter Button */}
         <button

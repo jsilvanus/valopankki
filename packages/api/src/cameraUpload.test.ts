@@ -162,20 +162,42 @@ describe('Camera photos and uploads against real object storage', { timeout: 60_
     expect(mine?.previewUrl).toBeTruthy();
   });
 
-  it('refuses an upload from someone with no uploader rights, with a clear 403', async () => {
+  it('a viewer may take a camera photo into their own folder, but not upload a file', async () => {
     const viewer =
       'Bearer mock:sub-cam-viewer:viewer@riihimaenseurakunta.fi:Katselija:parish/riihimaki/valopankki-all-viewer';
-    const { body, contentType } = multipart([
-      { name: 'file', file: phonePhoto, filename: 'x.jpg', type: 'image/jpeg' },
+
+    const camera = multipart([
+      { name: 'file', file: phonePhoto, filename: 'shutter.jpg', type: 'image/jpeg' },
+      { name: 'title', value: 'Pikakuva viewer' },
+      { name: 'kind', value: 'photo' },
+      { name: 'isPersonal', value: 'true' },
+      { name: 'personalGroupId', value: foreignGroupId },
       { name: 'captureSource', value: 'camera' },
     ]);
-    const res = await app.inject({
+    const cameraRes = await app.inject({
       method: 'POST',
       url: '/api/v1/assets/upload',
-      headers: { authorization: viewer, 'content-type': contentType },
-      payload: body,
+      headers: { authorization: viewer, 'content-type': camera.contentType },
+      payload: camera.body,
     });
-    expect(res.statusCode).toBe(403);
-    expect(res.json().code).toBe('INSUFFICIENT_RIGHTS');
+    expect(cameraRes.statusCode).toBe(200);
+    const asset = cameraRes.json();
+    createdAssetIds.push(asset.id);
+    createdGroupIds.push(asset.personalGroupId);
+    expect(asset.personalGroupId).not.toBe(foreignGroupId);
+
+    const file = multipart([
+      { name: 'file', file: phonePhoto, filename: 'x.jpg', type: 'image/jpeg' },
+      { name: 'title', value: 'Tiedosto' },
+      { name: 'isPersonal', value: 'true' },
+    ]);
+    const fileRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/assets/upload',
+      headers: { authorization: viewer, 'content-type': file.contentType },
+      payload: file.body,
+    });
+    expect(fileRes.statusCode).toBe(403);
+    expect(fileRes.json().code).toBe('INSUFFICIENT_RIGHTS');
   });
 });
