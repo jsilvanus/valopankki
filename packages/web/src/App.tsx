@@ -276,14 +276,19 @@ export function App() {
   /** A camera photo: saved to the person's own folder, and the page says which folder. */
   const handleCameraUpload = async (formData: FormData) => {
     try {
+      // The photo is saved from here on: nothing below may report it as failed.
       const asset = await uploadAsset(formData);
       setAssets((prev) => [asset, ...prev]);
       let folder = personalGroups.find((g) => g.id === asset.personalGroupId)?.name;
       if (!folder) {
-        const groups = await fetchPersonalGroups();
-        setPersonalGroups(groups);
-        folder = groups.find((g) => g.id === asset.personalGroupId)?.name;
-        if (!activeGroupId && asset.personalGroupId) setActiveGroupId(asset.personalGroupId);
+        try {
+          const groups = await fetchPersonalGroups();
+          setPersonalGroups(groups);
+          folder = groups.find((g) => g.id === asset.personalGroupId)?.name;
+          if (!activeGroupId && asset.personalGroupId) setActiveGroupId(asset.personalGroupId);
+        } catch {
+          // The folder name is only for the message; the photo is saved either way.
+        }
       }
       showToast(`Kuva tallennettu kansioon "${folder ?? 'Oma kansio'}"`);
     } catch (err: unknown) {

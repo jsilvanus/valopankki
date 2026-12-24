@@ -12,6 +12,14 @@ import { processAssetVariants } from '../variants.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
 import { sweepExpiredPersonalAssets } from '../services/personalRetention.js';
 
+/** A short-lived link to the 320px thumbnail, or null when the asset has no thumbnail (SVG, or none yet). */
+async function previewUrlFor(
+  variants: { variantType: string; s3Key: string }[],
+): Promise<string | null> {
+  const thumb = variants.find((v) => v.variantType === 'thumb_320');
+  return thumb ? await getPresignedDownloadUrl(thumb.s3Key, 1800) : null;
+}
+
 export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Public/viewer access for browsing
   app.get(
@@ -116,14 +124,17 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         ]);
 
         return {
-          items: items.map((a) => ({
-            ...a,
-            fileSizeBytes: a.fileSizeBytes.toString(),
-            variants: a.variants.map((v) => ({
-              ...v,
-              fileSizeBytes: v.fileSizeBytes.toString(),
+          items: await Promise.all(
+            items.map(async (a) => ({
+              ...a,
+              fileSizeBytes: a.fileSizeBytes.toString(),
+              previewUrl: await previewUrlFor(a.variants),
+              variants: a.variants.map((v) => ({
+                ...v,
+                fileSizeBytes: v.fileSizeBytes.toString(),
+              })),
             })),
-          })),
+          ),
           pagination: {
             page,
             limit,
@@ -267,7 +278,20 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       });
 
       // 4. Generate variants after outer transaction commits so worker/withTenant sees the asset
-      const variantResult = await processAssetVariants(auth.orgId, createdAsset.id);
+      // The original is saved already. If a thumbnail cannot be made, the photo still counts as
+      // saved; the response then has no preview, and the error is logged without any user data.
+      const variantResult = await processAssetVariants(auth.orgId, createdAsset.id).catch(
+        (err: unknown) => {
+          request.log.error(
+            {
+              errorName: err instanceof Error ? err.name : 'UnknownError',
+              assetId: createdAsset.id,
+            },
+            'Thumbnail generation failed after the upload was saved',
+          );
+          return null;
+        },
+      );
 
       const updated = await withTenant(auth.orgId, async (tx) => {
         return await tx.asset.findUnique({
@@ -296,6 +320,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       return {
         ...updated,
         fileSizeBytes: updated?.fileSizeBytes.toString(),
+        previewUrl: await previewUrlFor(updated?.variants ?? []),
         variants: (updated?.variants || []).map((v) => ({
           ...v,
           fileSizeBytes: v.fileSizeBytes.toString(),
