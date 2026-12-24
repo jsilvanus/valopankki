@@ -5,12 +5,24 @@ import {
   detectAssetFormat,
   buildOriginalKey,
   putObject,
+  getObjectBuffer,
   getPresignedDownloadUrl,
   deleteObject,
 } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
 import { sweepExpiredPersonalAssets } from '../services/personalRetention.js';
+
+/**
+ * The address the page loads a photo's 320px thumbnail from. It goes through this API, with the
+ * same access rules as the asset itself, so it works wherever the page is served and needs no
+ * storage address. Null when the asset has no thumbnail (SVG, or none yet).
+ */
+function previewPathFor(assetId: string, variants: { variantType: string }[]): string | null {
+  return variants.some((v) => v.variantType === 'thumb_320')
+    ? `/api/v1/assets/${assetId}/preview`
+    : null;
+}
 
 export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // Public/viewer access for browsing
@@ -116,14 +128,17 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         ]);
 
         return {
-          items: items.map((a) => ({
-            ...a,
-            fileSizeBytes: a.fileSizeBytes.toString(),
-            variants: a.variants.map((v) => ({
-              ...v,
-              fileSizeBytes: v.fileSizeBytes.toString(),
+          items: await Promise.all(
+            items.map(async (a) => ({
+              ...a,
+              fileSizeBytes: a.fileSizeBytes.toString(),
+              previewUrl: previewPathFor(a.id, a.variants),
+              variants: a.variants.map((v) => ({
+                ...v,
+                fileSizeBytes: v.fileSizeBytes.toString(),
+              })),
             })),
-          })),
+          ),
           pagination: {
             page,
             limit,
@@ -267,7 +282,20 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       });
 
       // 4. Generate variants after outer transaction commits so worker/withTenant sees the asset
-      const variantResult = await processAssetVariants(auth.orgId, createdAsset.id);
+      // The original is saved already. If a thumbnail cannot be made, the photo still counts as
+      // saved; the response then has no preview, and the error is logged without any user data.
+      const variantResult = await processAssetVariants(auth.orgId, createdAsset.id).catch(
+        (err: unknown) => {
+          request.log.error(
+            {
+              errorName: err instanceof Error ? err.name : 'UnknownError',
+              assetId: createdAsset.id,
+            },
+            'Thumbnail generation failed after the upload was saved',
+          );
+          return null;
+        },
+      );
 
       const updated = await withTenant(auth.orgId, async (tx) => {
         return await tx.asset.findUnique({
@@ -296,12 +324,52 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       return {
         ...updated,
         fileSizeBytes: updated?.fileSizeBytes.toString(),
+        previewUrl: previewPathFor(updated?.id ?? '', updated?.variants ?? []),
         variants: (updated?.variants || []).map((v) => ({
           ...v,
           fileSizeBytes: v.fileSizeBytes.toString(),
         })),
         variantResult,
       };
+    },
+  );
+
+  // GET the 320px thumbnail bytes of an asset the caller may see
+  app.get(
+    '/:id/preview',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description: 'The 320px thumbnail of an asset the caller may see',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      const thumb = await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) return null;
+        return asset.variants.find((v) => v.variantType === 'thumb_320') ?? null;
+      });
+
+      if (!thumb) {
+        return reply.status(404).send({ error: 'Preview not found', code: 'NOT_FOUND' });
+      }
+
+      const stored = await getObjectBuffer(thumb.s3Key);
+      reply.header('Cache-Control', 'private, max-age=300');
+      reply.type(stored.contentType || `image/${thumb.format}`);
+      return reply.send(stored.buffer);
     },
   );
 

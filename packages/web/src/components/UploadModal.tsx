@@ -136,14 +136,12 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     }
     formData.append('tags', tags);
 
+    // Simulated progress; stopped on success and on failure alike.
+    const progressTimer = setInterval(() => {
+      setUploadProgress((p) => (p < 90 ? p + 25 : p));
+    }, 150);
     try {
-      // Simulate progress indicator
-      const progressTimer = setInterval(() => {
-        setUploadProgress((p) => (p < 90 ? p + 25 : p));
-      }, 150);
-
       const created = await onUploadSubmit(formData);
-      clearInterval(progressTimer);
       setUploadProgress(100);
       setSuccessAsset(created);
       onUploadSuccess(created);
@@ -154,6 +152,8 @@ export const UploadModal: React.FC<UploadModalProps> = ({
           : 'Lataus epäonnistui. Tarkista verkkoyhteys ja oikeudet.';
       setErrorMessage(msg);
       setIsUploading(false);
+    } finally {
+      clearInterval(progressTimer);
     }
   };
 
