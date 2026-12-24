@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiFetch, SIGNED_OUT_EVENT } from './api.js';
+import { apiFetch, deleteAsset, SIGNED_OUT_EVENT } from './api.js';
 
 describe('apiFetch', () => {
   afterEach(() => {
@@ -39,5 +39,27 @@ describe('apiFetch', () => {
     expect(received).toHaveLength(0);
     const fetchMock = vi.mocked(globalThis.fetch);
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({ credentials: 'include' });
+  });
+});
+
+describe('deleteAsset', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('a refused delete throws and does not report success', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 403 })),
+    );
+    await expect(deleteAsset('some-asset')).rejects.toThrow('403');
+  });
+
+  it('a delete the server does not know (404) is removed from the page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(null, { status: 404 })),
+    );
+    await expect(deleteAsset('local-only-asset')).resolves.toBe(true);
   });
 });
