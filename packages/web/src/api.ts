@@ -106,7 +106,7 @@ export async function fetchAssets(params: {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     return {
-      items: data.items,
+      items: (data.items as Asset[]).map(withPreviewAddress),
       total: data.pagination?.totalItems ?? data.items.length,
     };
   } catch {
@@ -148,6 +148,12 @@ export async function fetchAssetDetail(id: string): Promise<Asset | null> {
   }
 }
 
+/** The server gives the preview as a path under its API; the page adds the address it is served at. */
+function withPreviewAddress(asset: Asset): Asset {
+  if (!asset.previewUrl || !asset.previewUrl.startsWith('/')) return asset;
+  return { ...asset, previewUrl: `${API_BASE}${asset.previewUrl}` };
+}
+
 export class UploadError extends Error {
   readonly status: number;
   constructor(status: number, message: string) {
@@ -179,7 +185,7 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
     }
     throw new UploadError(res.status, message);
   }
-  return (await res.json()) as Asset;
+  return withPreviewAddress((await res.json()) as Asset);
 }
 
 export async function deleteAsset(id: string): Promise<boolean> {

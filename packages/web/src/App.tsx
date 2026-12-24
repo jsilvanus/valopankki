@@ -225,7 +225,9 @@ export function App() {
   const handlePublishToLibrary = async (asset: Asset) => {
     try {
       const published = await publishPersonalAsset(asset.id);
-      setAssets((prev) => prev.map((a) => (a.id === asset.id ? published : a)));
+      setAssets((prev) =>
+        prev.map((a) => (a.id === asset.id ? { ...published, previewUrl: a.previewUrl } : a)),
+      );
     } catch {
       setAssets((prev) =>
         prev.map((a) =>
@@ -314,7 +316,9 @@ export function App() {
   const handleRestoreAsset = async (asset: Asset) => {
     try {
       const restored = await restorePersonalAsset(asset.id);
-      setAssets((prev) => prev.map((a) => (a.id === asset.id ? restored : a)));
+      setAssets((prev) =>
+        prev.map((a) => (a.id === asset.id ? { ...restored, previewUrl: a.previewUrl } : a)),
+      );
     } catch {
       setAssets((prev) => prev.map((a) => (a.id === asset.id ? { ...a, status: 'published' } : a)));
     }

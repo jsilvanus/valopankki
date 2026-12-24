@@ -6,6 +6,7 @@ import { buildApp } from './app.js';
 import { prisma } from './db.js';
 import { ensureBucket } from './storage.js';
 
+const OTHER = `Bearer mock:sub-cam-other-${Date.now()}:other@riihimaenseurakunta.fi:Kuvaaja Muu:parish/riihimaki/valopankki-all-uploader`;
 const OWNER = `Bearer mock:sub-cam-owner-${Date.now()}:owner@riihimaenseurakunta.fi:Kuvaaja Oma:parish/riihimaki/valopankki-all-uploader`;
 
 /** A multipart body with the parts in the given order, as a browser sends them. */
@@ -37,7 +38,7 @@ function multipart(
   return { body: Buffer.concat(chunks), contentType: `multipart/form-data; boundary=${boundary}` };
 }
 
-describe('Camera photos and uploads against real object storage', () => {
+describe('Camera photos and uploads against real object storage', { timeout: 60_000 }, () => {
   let app: FastifyInstance;
   let foreignGroupId: string;
   const createdAssetIds: string[] = [];
@@ -79,6 +80,7 @@ describe('Camera photos and uploads against real object storage', () => {
     if (createdGroupIds.length) {
       await prisma.personalGroup.deleteMany({ where: { id: { in: createdGroupIds } } });
     }
+    await prisma.user.deleteMany({ where: { sub: { startsWith: 'sub-cam-' } } });
     await app.close();
   });
 
@@ -108,12 +110,24 @@ describe('Camera photos and uploads against real object storage', () => {
     const own = await prisma.personalGroup.findUnique({ where: { id: asset.personalGroupId } });
     expect(own?.name).toBe('Oma kansio');
 
-    // The preview is a real image in storage, not a placeholder.
-    expect(asset.previewUrl).toBeTruthy();
-    const preview = await fetch(asset.previewUrl);
-    expect(preview.status).toBe(200);
-    expect(preview.headers.get('content-type')).toMatch(/image\//);
-    expect((await preview.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    // The preview is a real image, served through the API to its owner, not a placeholder.
+    expect(asset.previewUrl).toBe(`/api/v1/assets/${asset.id}/preview`);
+    const preview = await app.inject({
+      method: 'GET',
+      url: asset.previewUrl,
+      headers: { authorization: OWNER },
+    });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.headers['content-type']).toMatch(/image\//);
+    expect(preview.rawPayload.byteLength).toBeGreaterThan(0);
+
+    // Another person cannot see the personal photo's preview.
+    const other = await app.inject({
+      method: 'GET',
+      url: asset.previewUrl,
+      headers: { authorization: OTHER },
+    });
+    expect(other.statusCode).toBe(404);
   });
 
   it("a personal upload that names another person's folder is not filed there", async () => {

@@ -5,6 +5,7 @@ import {
   detectAssetFormat,
   buildOriginalKey,
   putObject,
+  getObjectBuffer,
   getPresignedDownloadUrl,
   deleteObject,
 } from '../storage.js';
@@ -12,12 +13,15 @@ import { processAssetVariants } from '../variants.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
 import { sweepExpiredPersonalAssets } from '../services/personalRetention.js';
 
-/** A short-lived link to the 320px thumbnail, or null when the asset has no thumbnail (SVG, or none yet). */
-async function previewUrlFor(
-  variants: { variantType: string; s3Key: string }[],
-): Promise<string | null> {
-  const thumb = variants.find((v) => v.variantType === 'thumb_320');
-  return thumb ? await getPresignedDownloadUrl(thumb.s3Key, 1800) : null;
+/**
+ * The address the page loads a photo's 320px thumbnail from. It goes through this API, with the
+ * same access rules as the asset itself, so it works wherever the page is served and needs no
+ * storage address. Null when the asset has no thumbnail (SVG, or none yet).
+ */
+function previewPathFor(assetId: string, variants: { variantType: string }[]): string | null {
+  return variants.some((v) => v.variantType === 'thumb_320')
+    ? `/api/v1/assets/${assetId}/preview`
+    : null;
 }
 
 export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
@@ -128,7 +132,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             items.map(async (a) => ({
               ...a,
               fileSizeBytes: a.fileSizeBytes.toString(),
-              previewUrl: await previewUrlFor(a.variants),
+              previewUrl: previewPathFor(a.id, a.variants),
               variants: a.variants.map((v) => ({
                 ...v,
                 fileSizeBytes: v.fileSizeBytes.toString(),
@@ -320,13 +324,52 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       return {
         ...updated,
         fileSizeBytes: updated?.fileSizeBytes.toString(),
-        previewUrl: await previewUrlFor(updated?.variants ?? []),
+        previewUrl: previewPathFor(updated?.id ?? '', updated?.variants ?? []),
         variants: (updated?.variants || []).map((v) => ({
           ...v,
           fileSizeBytes: v.fileSizeBytes.toString(),
         })),
         variantResult,
       };
+    },
+  );
+
+  // GET the 320px thumbnail bytes of an asset the caller may see
+  app.get(
+    '/:id/preview',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description: 'The 320px thumbnail of an asset the caller may see',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      const thumb = await withTenant(auth.orgId, async (tx) => {
+        const asset = await tx.asset.findUnique({
+          where: { id },
+          include: { variants: true },
+        });
+        if (!asset || (asset.isPersonal && asset.uploaderId !== auth.userId)) return null;
+        return asset.variants.find((v) => v.variantType === 'thumb_320') ?? null;
+      });
+
+      if (!thumb) {
+        return reply.status(404).send({ error: 'Preview not found', code: 'NOT_FOUND' });
+      }
+
+      const stored = await getObjectBuffer(thumb.s3Key);
+      reply.header('Cache-Control', 'private, max-age=300');
+      reply.type(stored.contentType || `image/${thumb.format}`);
+      return reply.send(stored.buffer);
     },
   );
 
