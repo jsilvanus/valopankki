@@ -13,6 +13,7 @@ import {
   type ValopankkiRight,
 } from '../auth.js';
 import { prisma } from '../db.js';
+import { ensureOrganization } from '../auth.js';
 
 export interface McpHttpOptions {
   publicUrl?: string;
@@ -103,20 +104,15 @@ export async function mountMcpHttp(
       );
     }
 
-    // Resolve tenant organization from DB
-    let org = await prisma.organization.findUnique({
-      where: { slug: parishSlug },
-    });
-
+    // Resolve tenant organization the same way as the web sign-in: under the slug context, so the
+    // non-superuser application role can see it, and with the same name rule.
+    const org = await ensureOrganization(parishSlug);
     if (!org) {
-      org = await prisma.organization.upsert({
-        where: { slug: parishSlug },
-        update: {},
-        create: {
-          name: `${parishSlug.toUpperCase()} Seurakunta`,
-          slug: parishSlug,
-        },
-      });
+      return challenge(
+        403,
+        'insufficient_scope',
+        `No Valopankki access for parish '${parishSlug}'`,
+      );
     }
 
     // Resolve user in DB by sub only. Two people without an address must not share a row,

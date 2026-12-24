@@ -2,6 +2,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { prisma, withOrganizationSlug } from './db.js';
+import type { PrismaClient } from '@prisma/client';
 import { findActiveSession } from './services/webSession.js';
 
 export type RightsLevel = 'viewer' | 'user' | 'uploader' | 'editor' | 'admin';
@@ -326,30 +327,34 @@ async function lookupOrganization(slug: string) {
  * new organization is inserted under the id the same transaction sets as its tenant context.
  * Only called for a person who holds rights in that parish.
  */
-async function ensureOrganization(slug: string) {
+export async function ensureOrganization(slug: string, client: PrismaClient = prisma) {
   if (!PARISH_SLUG_PATTERN.test(slug)) return null;
   const find = (tx: Parameters<Parameters<typeof withOrganizationSlug>[1]>[0]) =>
     tx.organization.findUnique({ where: { slug } });
 
-  const existing = await withOrganizationSlug(slug, find);
+  const existing = await withOrganizationSlug(slug, find, client);
   if (existing) return existing;
 
   try {
-    return await withOrganizationSlug(slug, async (tx) => {
-      const id = randomUUID();
-      await tx.$executeRawUnsafe(`SELECT set_config('app.current_org_id', $1, true)`, id);
-      return tx.organization.create({
-        data: {
-          id,
-          slug,
-          name: `${slug.charAt(0).toUpperCase() + slug.slice(1)}n seurakunta`,
-        },
-      });
-    });
+    return await withOrganizationSlug(
+      slug,
+      async (tx) => {
+        const id = randomUUID();
+        await tx.$executeRawUnsafe(`SELECT set_config('app.current_org_id', $1, true)`, id);
+        return tx.organization.create({
+          data: {
+            id,
+            slug,
+            name: `${slug.charAt(0).toUpperCase() + slug.slice(1)}n seurakunta`,
+          },
+        });
+      },
+      client,
+    );
   } catch (err: unknown) {
     // Another request created the same parish first: read the row it made.
     if (databaseErrorCode(err) !== 'P2002') throw err;
-    const created = await withOrganizationSlug(slug, find);
+    const created = await withOrganizationSlug(slug, find, client);
     if (!created) throw err;
     return created;
   }
