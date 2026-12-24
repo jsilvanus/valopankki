@@ -163,8 +163,11 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
       const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
       const isBrandAsset = fields.isBrandAsset?.value === 'true';
-      const isPersonal = fields.isPersonal?.value === 'true';
-      const requestedGroupId = fields.personalGroupId?.value?.trim() || null;
+      // A photo taken with the camera always goes to the person's own folder, whatever folder the
+      // page has open. The server decides this, not the page.
+      const fromCamera = fields.captureSource?.value === 'camera';
+      const isPersonal = fromCamera || fields.isPersonal?.value === 'true';
+      const requestedGroupId = fromCamera ? null : fields.personalGroupId?.value?.trim() || null;
       const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);
       const retentionHoursRaw = fields.retentionHours?.value
         ? Number(fields.retentionHours.value)
@@ -176,7 +179,19 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const createdAsset = await withTenant(auth.orgId, async (tx) => {
         let validGroupId: string | null = null;
         let groupRetentionHours: number | null | undefined;
-        if (isPersonal && requestedGroupId) {
+        if (fromCamera) {
+          // The first own folder, or a new one the first time a photo is taken.
+          const own =
+            (await tx.personalGroup.findFirst({
+              where: { userId: auth.userId },
+              orderBy: { createdAt: 'asc' },
+            })) ??
+            (await tx.personalGroup.create({
+              data: { userId: auth.userId, name: 'Oma kansio', retentionHours: 72 },
+            }));
+          validGroupId = own.id;
+          groupRetentionHours = own.retentionHours;
+        } else if (isPersonal && requestedGroupId) {
           const group = await tx.personalGroup.findFirst({
             where: { id: requestedGroupId, userId: auth.userId },
           });

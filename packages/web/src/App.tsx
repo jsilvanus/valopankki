@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type {
   Asset,
   ActiveTab,
@@ -20,7 +20,7 @@ import {
   createValopankkiCollection,
 } from './api.js';
 import { SAMPLE_ASSETS } from './sampleData.js';
-import { CURRENT_USER, INITIAL_PERSONAL_GROUPS, PENDING_USER } from './samplePersonalData.js';
+import { CURRENT_USER, PENDING_USER } from './samplePersonalData.js';
 import { INITIAL_COLLECTIONS } from './sampleCollections.js';
 import { exportValoBundle } from './utils/valoBundle.js';
 import { Header } from './components/Header.js';
@@ -33,7 +33,7 @@ import { CameraModal } from './components/CameraModal.js';
 import { AssetDetailModal } from './components/AssetDetailModal.js';
 import { UploadModal } from './components/UploadModal.js';
 import { Check } from 'lucide-react';
-import { fetchCurrentUser } from './api.js';
+import { fetchCurrentUser, UploadError } from './api.js';
 
 export function App() {
   // Navigation: Omat | Kirjasto | Ilme | Hallinta
@@ -60,10 +60,8 @@ export function App() {
       cancelled = true;
     };
   }, []);
-  const [personalGroups, setPersonalGroups] = useState<PersonalGroup[]>(INITIAL_PERSONAL_GROUPS);
-  const [activeGroupId, setActiveGroupId] = useState<string | null>(
-    INITIAL_PERSONAL_GROUPS[0]?.id || null,
-  );
+  const [personalGroups, setPersonalGroups] = useState<PersonalGroup[]>([]);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(null);
   const [collections, setCollections] = useState<Collection[]>(INITIAL_COLLECTIONS);
 
   // Asset data: merge sample assets with a few initial personal assets
@@ -126,6 +124,8 @@ export function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
 
+  const firstFolder = useRef<Promise<PersonalGroup> | null>(null);
+
   // Load backend data if available
   const loadData = useCallback(async () => {
     try {
@@ -138,6 +138,13 @@ export function App() {
       if (groupsData.length > 0) {
         setPersonalGroups(groupsData);
         setActiveGroupId((prev) => prev || groupsData[0]?.id || null);
+      } else {
+        // Nothing on the server yet: create the first folder, so captures have a real one.
+        // Shared between overlapping loads, so only one first folder is ever created.
+        firstFolder.current ??= createPersonalGroup('Oma kansio', undefined, 72);
+        const first = await firstFolder.current;
+        setPersonalGroups([first]);
+        setActiveGroupId(first.id);
       }
 
       if (sharedData.items.length > 0 || personalData.items.length > 0) {
@@ -182,39 +189,30 @@ export function App() {
       setAssets((prev) => [newAsset, ...prev]);
       showToast(`Tiedosto "${newAsset.title}" tallennettu!`);
       return newAsset;
-    } catch {
-      // Local fallback creation
-      const title = (formData.get('title') as string) || 'Uusi kuva';
-      const isPersonal = formData.get('isPersonal') === 'true';
-      const photographer = (formData.get('photographer') as string) || currentName;
-      const created: Asset = {
-        id: `asset-local-${Date.now()}`,
-        title,
-        format: 'jpeg',
-        kind: 'photo',
-        mimeType: 'image/jpeg',
-        fileName: 'uusi-kuva.jpg',
-        fileSizeBytes: '650000',
-        width: 1920,
-        height: 1080,
-        isBrandAsset: formData.get('isBrandAsset') === 'true',
-        isPersonal,
-        personalGroupId: isPersonal ? activeGroupId || undefined : undefined,
-        photographer,
-        sequenceNumber: String(assets.filter((a) => a.isPersonal).length + 1).padStart(3, '0'),
-        tags: ((formData.get('tags') as string) || '')
-          .split(',')
-          .map((t) => t.trim())
-          .filter(Boolean),
-        status: 'published',
-        createdAt: new Date().toISOString(),
-        previewUrl:
-          'https://images.unsplash.com/photo-1544427920-c49ccfb85579?w=800&auto=format&fit=crop&q=80',
-      };
-      setAssets((prev) => [created, ...prev]);
-      showToast(`Tiedosto "${created.title}" lisätty!`);
-      return created;
+    } catch (err: unknown) {
+      throw new Error(uploadErrorMessage(err));
     }
+  };
+
+  const uploadErrorMessage = (err: unknown): string => {
+    const status = err instanceof UploadError ? err.status : -1;
+    if (status === 401) return 'Kirjaudu uudelleen sisään ja yritä sitten uudelleen.';
+    if (status === 403) return 'Sinulla ei ole oikeutta tallentaa kuvia tähän seurakuntaan.';
+    if (status === 507) return 'Palvelimen levytila on täynnä. Kuvaa ei tallennettu.';
+    if (status === 0) return 'Yhteys palvelimeen katkesi. Kuvaa ei tallennettu.';
+    const detail = err instanceof Error && status > 0 ? ` (${err.message})` : '';
+    return `Kuvan tallennus epäonnistui.${detail} Yritä uudelleen.`;
+  };
+
+  /** Sends a capture or a picked file into the active folder. Says so plainly when it cannot. */
+  const uploadToActiveFolder = (formData: FormData) => {
+    if (!activeGroupId) {
+      showToast('Kansiota ei ole vielä luotu. Yritä hetken kuluttua uudelleen.');
+      return;
+    }
+    handleUploadSubmit(formData).catch((err: unknown) => {
+      showToast(err instanceof Error ? err.message : 'Kuvan tallennus epäonnistui.');
+    });
   };
 
   // Move from Personal (Omat) to Public Media Library (Kirjasto)
@@ -263,9 +261,28 @@ export function App() {
     );
     formData.append('kind', 'photo');
     formData.append('isPersonal', 'true');
-    if (activeGroupId) formData.append('personalGroupId', activeGroupId);
+    // The server files a camera photo in the person's own folder, whatever folder is open.
+    formData.append('captureSource', 'camera');
     formData.append('photographer', currentName);
-    handleUploadSubmit(formData);
+    handleCameraUpload(formData);
+  };
+
+  /** A camera photo: saved to the person's own folder, and the page says which folder. */
+  const handleCameraUpload = async (formData: FormData) => {
+    try {
+      const asset = await uploadAsset(formData);
+      setAssets((prev) => [asset, ...prev]);
+      let folder = personalGroups.find((g) => g.id === asset.personalGroupId)?.name;
+      if (!folder) {
+        const groups = await fetchPersonalGroups();
+        setPersonalGroups(groups);
+        folder = groups.find((g) => g.id === asset.personalGroupId)?.name;
+        if (!activeGroupId && asset.personalGroupId) setActiveGroupId(asset.personalGroupId);
+      }
+      showToast(`Kuva tallennettu kansioon "${folder ?? 'Oma kansio'}"`);
+    } catch (err: unknown) {
+      showToast(uploadErrorMessage(err));
+    }
   };
 
   const handleFilesFromCaptureBar = (files: File[]) => {
@@ -278,7 +295,7 @@ export function App() {
       if (activeGroupId) formData.append('personalGroupId', activeGroupId);
       formData.append('photographer', currentName);
       setTimeout(() => {
-        handleUploadSubmit(formData);
+        uploadToActiveFolder(formData);
       }, idx * 100);
     });
   };
