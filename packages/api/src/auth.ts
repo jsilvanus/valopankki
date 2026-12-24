@@ -489,7 +489,8 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       // Sync user record. Found by sub only; an address may be absent.
       const user = await prisma.user.upsert({
         where: { sub: payload.sub },
-        update: {},
+        // Keep the saved address current. A sign-in without one must not erase a saved address.
+        update: payload.email ? { email: payload.email } : {},
         create: {
           sub: payload.sub,
           email: payload.email,

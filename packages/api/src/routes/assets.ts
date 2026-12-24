@@ -148,23 +148,39 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
     async (request, reply) => {
       const auth = request.auth!;
-      const data = await request.file();
+      // Read every part before deciding anything, so a field that arrives after the file (for
+      // example captureSource) still counts.
+      const fields: Record<string, { value: string }> = {};
+      let upload: { filename: string; mimetype: string; buffer: Buffer } | null = null;
+      for await (const part of request.parts()) {
+        if (part.type === 'file') {
+          upload = {
+            filename: part.filename,
+            mimetype: part.mimetype,
+            buffer: await part.toBuffer(),
+          };
+        } else {
+          fields[part.fieldname] = { value: String(part.value) };
+        }
+      }
 
-      if (!data) {
+      if (!upload) {
         return reply.status(400).send({ error: 'No file uploaded', code: 'FILE_REQUIRED' });
       }
 
-      const buffer = await data.toBuffer();
-      const fileName = data.filename || 'asset.bin';
-      const { format, mimeType } = detectAssetFormat(fileName, data.mimetype);
+      const buffer = upload.buffer;
+      const fileName = upload.filename || 'asset.bin';
+      const { format, mimeType } = detectAssetFormat(fileName, upload.mimetype);
 
       // Extract custom fields from fields
-      const fields = data.fields as Record<string, { value: string }>;
       const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
       const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
       const isBrandAsset = fields.isBrandAsset?.value === 'true';
-      const isPersonal = fields.isPersonal?.value === 'true';
-      const requestedGroupId = fields.personalGroupId?.value?.trim() || null;
+      // A photo taken with the camera always goes to the person's own folder, whatever folder the
+      // page has open. The server decides this, not the page.
+      const fromCamera = fields.captureSource?.value === 'camera';
+      const isPersonal = fromCamera || fields.isPersonal?.value === 'true';
+      const requestedGroupId = fromCamera ? null : fields.personalGroupId?.value?.trim() || null;
       const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);
       const retentionHoursRaw = fields.retentionHours?.value
         ? Number(fields.retentionHours.value)
@@ -176,7 +192,19 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const createdAsset = await withTenant(auth.orgId, async (tx) => {
         let validGroupId: string | null = null;
         let groupRetentionHours: number | null | undefined;
-        if (isPersonal && requestedGroupId) {
+        if (fromCamera) {
+          // The first own folder, or a new one the first time a photo is taken.
+          const own =
+            (await tx.personalGroup.findFirst({
+              where: { userId: auth.userId },
+              orderBy: { createdAt: 'asc' },
+            })) ??
+            (await tx.personalGroup.create({
+              data: { userId: auth.userId, name: 'Oma kansio', retentionHours: 72 },
+            }));
+          validGroupId = own.id;
+          groupRetentionHours = own.retentionHours;
+        } else if (isPersonal && requestedGroupId) {
           const group = await tx.personalGroup.findFirst({
             where: { id: requestedGroupId, userId: auth.userId },
           });

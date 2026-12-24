@@ -2407,7 +2407,10 @@ a {
   }
 
   .user-profile-pill .user-name {
-    display: none;
+    max-width: 6.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .typography-showcase {

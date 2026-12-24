@@ -148,101 +148,38 @@ export async function fetchAssetDetail(id: string): Promise<Asset | null> {
   }
 }
 
+export class UploadError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'UploadError';
+    this.status = status;
+  }
+}
+
+/** Uploads a file. Any failure is thrown: nothing is faked, so the person sees what went wrong. */
 export async function uploadAsset(formData: FormData): Promise<Asset> {
+  let res: Response;
   try {
-    const res = await apiFetch(`${API_BASE}/api/v1/assets/upload`, {
+    res = await apiFetch(`${API_BASE}/api/v1/assets/upload`, {
       method: 'POST',
       headers: getHeaders(),
       body: formData,
       credentials: 'include',
     });
-    if (!res.ok) throw new Error(`Upload failed with status ${res.status}`);
-    const data = await res.json();
-    return data;
   } catch {
-    // Fallback: mock asset creation for immediate UI reactivity
-    const file = formData.get('file') as File | null;
-    const title =
-      (formData.get('title') as string) ||
-      (file?.name ? file.name.replace(/\.[^/.]+$/, '') : 'Uusi media');
-    const kind = (formData.get('kind') as Asset['kind']) || 'graphic';
-    const isBrandAsset = formData.get('isBrandAsset') === 'true';
-    const tagsRaw = (formData.get('tags') as string) || '';
-    const tags = tagsRaw
-      ? tagsRaw
-          .split(',')
-          .map((t) => t.trim().toLowerCase())
-          .filter(Boolean)
-      : ['uusi', kind];
-
-    const extension = file?.name ? file.name.split('.').pop()?.toLowerCase() : 'png';
-    const format = (
-      ['svg', 'png', 'jpeg', 'webp'].includes(extension || '') ? extension : 'png'
-    ) as Asset['format'];
-
-    let previewUrl = '';
-    if (file) {
-      previewUrl = URL.createObjectURL(file);
-    }
-
-    const newAsset: Asset = {
-      id: `asset-${Date.now()}`,
-      title,
-      description: `Ladattu tiedosto ${file?.name || 'media'}`,
-      format,
-      kind,
-      mimeType: file?.type || 'image/png',
-      fileName: file?.name || 'tiedosto.png',
-      fileSizeBytes: String(file?.size || 45000),
-      width: 1200,
-      height: 800,
-      aspectRatio: '3:2',
-      dominantColors: ['#0D2C54', '#F4B41A', '#F8F9FA'],
-      isBrandAsset,
-      tags,
-      status: 'published',
-      createdAt: new Date().toISOString(),
-      previewUrl,
-      originalDownloadUrl: previewUrl,
-      variants: [
-        {
-          variantType: 'thumb_320',
-          format: 'webp',
-          width: 320,
-          height: 213,
-          fileSizeBytes: '12000',
-          url: previewUrl,
-        },
-        {
-          variantType: 'preview_1080p',
-          format: 'webp',
-          width: 1080,
-          height: 720,
-          fileSizeBytes: '85000',
-          url: previewUrl,
-        },
-        {
-          variantType: 'aspect_16_9',
-          format: 'webp',
-          width: 1920,
-          height: 1080,
-          fileSizeBytes: '120000',
-          url: previewUrl,
-        },
-        {
-          variantType: 'aspect_1_1',
-          format: 'webp',
-          width: 800,
-          height: 800,
-          fileSizeBytes: '95000',
-          url: previewUrl,
-        },
-      ],
-    };
-
-    clientAssets.unshift(newAsset);
-    return newAsset;
+    throw new UploadError(0, 'Yhteys palvelimeen katkesi.');
   }
+  if (!res.ok) {
+    let message = '';
+    try {
+      message = (await res.json()).message ?? '';
+    } catch {
+      // The body is not JSON; the status alone is enough to explain it.
+    }
+    throw new UploadError(res.status, message);
+  }
+  return (await res.json()) as Asset;
 }
 
 export async function deleteAsset(id: string): Promise<boolean> {
