@@ -10,6 +10,14 @@ const LEVEL_RANK: Record<RightsLevel, number> = {
   admin: 5,
 };
 
+function highestLevel(rights: { level: RightsLevel }[]): RightsLevel | null {
+  let best: RightsLevel | null = null;
+  for (const right of rights) {
+    if (best === null || LEVEL_RANK[right.level] > LEVEL_RANK[best]) best = right.level;
+  }
+  return best;
+}
+
 export const meRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // GET /api/v1/me — The signed-in person in the active parish, as the server sees them.
   app.get(
@@ -30,19 +38,31 @@ export const meRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           )
         : null;
 
-      // Highest right that applies to this parish. A right with no parish applies everywhere.
-      let best: RightsLevel | null = null;
-      for (const right of auth.rights) {
-        if (right.parish !== null && right.parish.toLowerCase() !== auth.parishSlug) continue;
-        if (best === null || LEVEL_RANK[right.level] > LEVEL_RANK[best]) best = right.level;
+      // The rights that apply to this parish. A right with no parish applies everywhere.
+      const parishRights = auth.rights.filter(
+        (right) => right.parish === null || right.parish.toLowerCase() === auth.parishSlug,
+      );
+      // `role` is the parish-wide level: only rights on all collections count. A right for one
+      // collection must not make the person an admin everywhere.
+      const parishWide = parishRights.filter((right) => right.collection.toLowerCase() === 'all');
+      const role: RightsLevel = auth.isSuperuser ? 'admin' : (highestLevel(parishWide) ?? 'viewer');
+      // The level per named collection, so a page can show edit controls only where they apply.
+      const collectionRoles: Record<string, RightsLevel> = {};
+      for (const right of parishRights) {
+        const name = right.collection.toLowerCase();
+        if (name === 'all') continue;
+        const current = collectionRoles[name];
+        if (!current || LEVEL_RANK[right.level] > LEVEL_RANK[current]) {
+          collectionRoles[name] = right.level;
+        }
       }
-      const role: RightsLevel = auth.isSuperuser ? 'admin' : (best ?? 'viewer');
 
       return {
         id: auth.userId,
         name: auth.name,
         email: auth.email,
         role,
+        collectionRoles,
         isSuperAdmin: auth.isSuperuser,
         parishSlug: auth.parishSlug,
         parishName: org?.name ?? auth.parishSlug,

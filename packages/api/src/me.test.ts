@@ -105,3 +105,43 @@ describe('Parish created only for a person with rights there', () => {
     await prisma.organization.delete({ where: { slug } });
   });
 });
+
+describe('GET /api/v1/me role is per parish, with levels per collection', () => {
+  let app: FastifyInstance;
+
+  beforeAll(async () => {
+    app = await buildApp();
+    await app.ready();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('a right for one collection does not make the person an admin everywhere', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me',
+      headers: {
+        authorization:
+          'Bearer mock:sub-me-brand:me-brand@riihimaenseurakunta.fi:Brand Admin:parish/riihimaki/valopankki-brand-admin',
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const me = res.json();
+    expect(me.role).toBe('viewer');
+    expect(me.collectionRoles).toEqual({ brand: 'admin' });
+  });
+
+  it('a parish-wide admin right gives the admin role', async () => {
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/v1/me',
+      headers: {
+        authorization:
+          'Bearer mock:sub-me-all:me-all@riihimaenseurakunta.fi:All Admin:parish/riihimaki/valopankki-all-admin',
+      },
+    });
+    expect(res.json().role).toBe('admin');
+  });
+});
