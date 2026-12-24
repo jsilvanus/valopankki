@@ -1,3 +1,4 @@
+import { PARISH_SLUG_PATTERN } from '../auth.js';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireSuperuser } from '../auth.js';
 import { prisma, withTenant } from '../db.js';
@@ -210,11 +211,23 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
       }
 
+      // The same slug rule as the sign-in path, so a renamed parish can always be reached.
+      const newSlug = body.slug ? body.slug.toLowerCase().trim() : existing.slug;
+      if (!PARISH_SLUG_PATTERN.test(newSlug)) {
+        return reply.status(400).send({
+          statusCode: 400,
+          error: 'Bad Request',
+          message:
+            'Slug may contain only lower-case letters, digits, "_" and "-" (1 to 100 characters)',
+          code: 'INVALID_SLUG',
+        });
+      }
+
       const updated = await prisma.organization.update({
         where: { id: existing.id },
         data: {
           name: body.name ?? existing.name,
-          slug: body.slug ? body.slug.toLowerCase().trim() : existing.slug,
+          slug: newSlug,
         },
       });
 

@@ -199,20 +199,26 @@ export async function uploadAsset(formData: FormData): Promise<Asset> {
   return withPreviewAddress((await res.json()) as Asset);
 }
 
+/**
+ * Deletes an asset. A refused or failed delete throws and leaves the list as it was. A 404 means
+ * the server has no such asset (it only existed in the page), so it is removed from the page.
+ */
 export async function deleteAsset(id: string): Promise<boolean> {
+  let res: Response;
   try {
-    const res = await apiFetch(`${API_BASE}/api/v1/assets/${id}`, {
+    res = await apiFetch(`${API_BASE}/api/v1/assets/${id}`, {
       method: 'DELETE',
       headers: getHeaders(),
       credentials: 'include',
     });
-    if (!res.ok) throw new Error(`Delete failed with status ${res.status}`);
-    clientAssets = clientAssets.filter((a) => a.id !== id);
-    return true;
   } catch {
-    clientAssets = clientAssets.filter((a) => a.id !== id);
-    return true;
+    throw new Error('Yhteys palvelimeen katkesi. Tiedostoa ei poistettu.');
   }
+  if (res.status !== 404 && !res.ok) {
+    throw new Error(`Tiedostoa ei poistettu (virhe ${res.status}).`);
+  }
+  clientAssets = clientAssets.filter((a) => a.id !== id);
+  return true;
 }
 
 export async function fetchUsageLogs(): Promise<UsageLog[]> {

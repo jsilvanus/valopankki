@@ -1,4 +1,4 @@
-import { prisma } from '../db.js';
+import { prisma, withTenant } from '../db.js';
 import { sendTunnusEvent } from './tunnusRelay.js';
 
 export type NotificationEvent = 'asset.created' | 'asset.updated' | 'asset.deleted' | 'asset.used';
@@ -50,9 +50,10 @@ export async function dispatchNotification(
   },
 ): Promise<NotificationResult[]> {
   try {
-    const org = await prisma.organization.findUnique({
-      where: { id: orgId },
-    });
+    // Read the organization under its own tenant context, so the application role can see it.
+    const org = await withTenant(orgId, (tx) =>
+      tx.organization.findUnique({ where: { id: orgId } }),
+    );
 
     if (!org) return [];
 

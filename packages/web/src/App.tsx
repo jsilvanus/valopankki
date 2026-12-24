@@ -238,17 +238,9 @@ export function App() {
         prev.map((a) => (a.id === asset.id ? { ...published, previewUrl: a.previewUrl } : a)),
       );
     } catch {
-      setAssets((prev) =>
-        prev.map((a) =>
-          a.id === asset.id
-            ? {
-                ...a,
-                isPersonal: false,
-                photographer: a.photographer || currentName,
-              }
-            : a,
-        ),
-      );
+      // A refused publish changes nothing, and the page says so.
+      showToast(`Kuvan "${asset.title}" siirto Mediakirjastoon epäonnistui. Kuva jäi ennalleen.`);
+      return;
     }
     showToast(
       `Kuva "${asset.title}" siirretty seurakunnan Mediakirjastoon! Kuvaajatiedot säilytetty.`,
@@ -258,8 +250,10 @@ export function App() {
   const handleDeleteAsset = async (id: string) => {
     try {
       await deleteAsset(id);
-    } catch {
-      // Ignore if asset only exists in local sample state
+    } catch (err: unknown) {
+      // A refused delete shows its error and changes nothing.
+      showToast(err instanceof Error ? err.message : 'Tiedostoa ei poistettu.');
+      return;
     }
     setAssets((prev) => prev.filter((a) => a.id !== id));
     setSelectedAsset(null);
@@ -333,7 +327,9 @@ export function App() {
         prev.map((a) => (a.id === asset.id ? { ...restored, previewUrl: a.previewUrl } : a)),
       );
     } catch {
-      setAssets((prev) => prev.map((a) => (a.id === asset.id ? { ...a, status: 'published' } : a)));
+      // A refused restore changes nothing, and the page says so.
+      showToast(`Kuvan "${asset.title}" palautus epäonnistui. Kuva jäi ennalleen.`);
+      return;
     }
     showToast(`Kuva "${asset.title}" palautettu!`);
   };
