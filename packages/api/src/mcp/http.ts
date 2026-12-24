@@ -74,13 +74,7 @@ export async function mountMcpHttp(
       .filter((r): r is ValopankkiRight => r !== null);
 
     // Determine active parish slug
-    const headerParish = request.headers['x-parish-slug'];
-    let parishSlug = typeof headerParish === 'string' ? headerParish.trim().toLowerCase() : '';
-
-    if (!parishSlug) {
-      const found = parsedRights.find((r) => r.parish);
-      parishSlug = found?.parish || 'riihimaki';
-    }
+    const parishSlug = resolveParishSlug(request.headers['x-parish-slug'], parsedRights);
 
     // Determine highest rights level for this parish
     let rightsLevel: RightsLevel | null = null;
@@ -266,4 +260,20 @@ export async function mountMcpHttp(
       });
     }
   });
+}
+
+/**
+ * The parish a request acts for: the x-parish-slug header, else the first parish in the person's
+ * groups, else riihimaki. Always lower case, as the organization slug is stored, whatever the
+ * casing of the header or of the group name.
+ */
+export function resolveParishSlug(
+  headerParish: string | string[] | undefined,
+  rights: { parish: string | null }[],
+): string {
+  if (typeof headerParish === 'string' && headerParish.trim()) {
+    return headerParish.trim().toLowerCase();
+  }
+  const found = rights.find((r) => r.parish);
+  return (found?.parish || 'riihimaki').toLowerCase();
 }
