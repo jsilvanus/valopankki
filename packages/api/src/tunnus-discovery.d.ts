@@ -18,6 +18,7 @@ declare module '@tunnus/discovery' {
     clientId: string;
     clientSecret: string;
     service: DiscoveryService;
+    environment?: string | undefined;
     heartbeatIntervalSec?: number;
   }
   export interface DiscoveryClient {

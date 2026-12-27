@@ -18,6 +18,27 @@ export interface DiscoveryEnv {
   PUBLIC_URL?: string;
   DISCOVERY_VENUE?: string;
   DISCOVERY_ORGANIZATION?: string;
+  DISCOVERY_ENVIRONMENT?: string;
+}
+
+/** The label Tunnus accepts: lower case letters, digits, "-" and "_", 1 to 32 characters. */
+const ENVIRONMENT_PATTERN = /^[a-z0-9_-]{1,32}$/;
+
+/**
+ * The deployment environment to send with the registration, or undefined when it is not set or
+ * not a valid label (then Tunnus shows none, and a warning says why).
+ */
+export function environmentLabel(
+  value: string | undefined,
+  log: { warn: (msg: string) => void },
+): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  if (!ENVIRONMENT_PATTERN.test(trimmed)) {
+    log.warn('DISCOVERY_ENVIRONMENT must be 1-32 characters of a-z, 0-9, "-" or "_"; not sent');
+    return undefined;
+  }
+  return trimmed;
 }
 
 /** Parish shown in the discovery list when DISCOVERY_ORGANIZATION is not set. */
@@ -44,6 +65,7 @@ export async function startValopankkiDiscovery(
   }
 
   const organization = env.DISCOVERY_ORGANIZATION?.trim() || DEFAULT_DISCOVERY_ORGANIZATION;
+  const environment = environmentLabel(env.DISCOVERY_ENVIRONMENT, log);
   // Discovery shows "service (organization)"; the export target is the library inside it.
   const serviceName = `Valopankki (${organization})`;
   const exportTargetName = `Valopankki - Mediakirjasto (${organization})`;
@@ -54,6 +76,8 @@ export async function startValopankkiDiscovery(
       tunnusUrl: (env.TUNNUS_URL || 'https://tunnus.riihimaenseurakunta.fi').replace(/\/+$/, ''),
       clientId,
       clientSecret,
+      // Shown in Tunnus as the environment of this service (for example staging).
+      environment,
       service: {
         id: 'valopankki',
         name: serviceName,

@@ -106,3 +106,65 @@ describe('startValopankkiDiscovery names', () => {
     expect(options.service.name).toBe('Valopankki (Nuorisotyö)');
   });
 });
+
+describe('startValopankkiDiscovery environment', () => {
+  it('sends DISCOVERY_ENVIRONMENT with the registration', async () => {
+    const { startServiceDiscovery } = await import('@tunnus/discovery');
+    vi.mocked(startServiceDiscovery).mockClear();
+    vi.mocked(startServiceDiscovery).mockImplementationOnce(
+      async () => ({ start: vi.fn(async () => {}) }) as never,
+    );
+    await startValopankkiDiscovery(
+      {
+        DISCOVERY_ENABLED: 'true',
+        TUNNUS_CLIENT_ID: 'valopankki-discovery',
+        TUNNUS_CLIENT_SECRET: 'secret',
+        PUBLIC_URL: 'https://valopankki.example.org',
+        DISCOVERY_ENVIRONMENT: 'staging',
+      },
+      silent,
+    );
+    expect(vi.mocked(startServiceDiscovery).mock.calls[0]?.[0]).toMatchObject({
+      environment: 'staging',
+    });
+  });
+
+  it('sends no environment when DISCOVERY_ENVIRONMENT is not set', async () => {
+    const { startServiceDiscovery } = await import('@tunnus/discovery');
+    vi.mocked(startServiceDiscovery).mockClear();
+    vi.mocked(startServiceDiscovery).mockImplementationOnce(
+      async () => ({ start: vi.fn(async () => {}) }) as never,
+    );
+    await startValopankkiDiscovery(
+      {
+        DISCOVERY_ENABLED: 'true',
+        TUNNUS_CLIENT_ID: 'valopankki-discovery',
+        TUNNUS_CLIENT_SECRET: 'secret',
+        PUBLIC_URL: 'https://valopankki.example.org',
+      },
+      silent,
+    );
+    expect(vi.mocked(startServiceDiscovery).mock.calls[0]?.[0]?.environment).toBeUndefined();
+  });
+
+  it('does not send an invalid label, and says so', async () => {
+    const { startServiceDiscovery } = await import('@tunnus/discovery');
+    const warn = vi.fn();
+    vi.mocked(startServiceDiscovery).mockClear();
+    vi.mocked(startServiceDiscovery).mockImplementationOnce(
+      async () => ({ start: vi.fn(async () => {}) }) as never,
+    );
+    await startValopankkiDiscovery(
+      {
+        DISCOVERY_ENABLED: 'true',
+        TUNNUS_CLIENT_ID: 'valopankki-discovery',
+        TUNNUS_CLIENT_SECRET: 'secret',
+        PUBLIC_URL: 'https://valopankki.example.org',
+        DISCOVERY_ENVIRONMENT: 'Staging Area',
+      },
+      { info: vi.fn(), warn },
+    );
+    expect(vi.mocked(startServiceDiscovery).mock.calls[0]?.[0]?.environment).toBeUndefined();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('DISCOVERY_ENVIRONMENT'));
+  });
+});
