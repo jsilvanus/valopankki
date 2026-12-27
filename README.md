@@ -12,6 +12,7 @@ Monorepo managed with **pnpm** (`pnpm@10.15.0`, Node.js `>=22`):
 - **`packages/shared` (`@valopankki/shared`)** — Shared TypeScript utilities and types.
 
 Additional internal documentation:
+
 - Architecture Decision Records: [`docs/adr/`](./docs/adr/)
 - API & Integration Contracts: [`docs/openapi.json`](./docs/openapi.json), [`docs/canva-api-contract.md`](./docs/canva-api-contract.md), [`docs/clearance-check-contract.md`](./docs/clearance-check-contract.md)
 - Agent & architecture guidance: [`CLAUDE.md`](./CLAUDE.md)
@@ -27,16 +28,19 @@ Additional internal documentation:
 ### Setup
 
 1. Start local infrastructure (`postgres:16-alpine` on port `5433`, `versity/versitygw:latest` on port `9005`):
+
    ```bash
    docker compose up -d
    ```
 
 2. Configure `.env` (see [`.env.example`](./.env.example)):
+
    ```bash
    cp .env.example .env
    ```
 
 3. Install dependencies, generate Prisma client, and apply the RLS app role and migrations:
+
    ```bash
    pnpm install
    pnpm --filter @valopankki/api db:generate
@@ -51,16 +55,16 @@ Additional internal documentation:
 
 ## Scripts
 
-| Command | Description |
-| --- | --- |
-| `pnpm dev` | Run `@valopankki/api` and `@valopankki/web` dev servers in parallel |
-| `pnpm build` | Build all workspace packages (`pnpm -r build`) |
-| `pnpm test` | Run Vitest unit & integration test suites (`pnpm -r test`) |
-| `pnpm test:e2e` | Run Playwright end-to-end tests (`tests/e2e/`) |
-| `pnpm typecheck` | Run TypeScript typechecking across all packages |
-| `pnpm lint` | Run ESLint across the repository |
-| `pnpm format` / `pnpm format:check` | Format or check formatting with Prettier |
-| `pnpm admin` | Run the tenant & webhook management CLI (`packages/api/src/cli.ts`) |
+| Command                             | Description                                                         |
+| ----------------------------------- | ------------------------------------------------------------------- |
+| `pnpm dev`                          | Run `@valopankki/api` and `@valopankki/web` dev servers in parallel |
+| `pnpm build`                        | Build all workspace packages (`pnpm -r build`)                      |
+| `pnpm test`                         | Run Vitest unit & integration test suites (`pnpm -r test`)          |
+| `pnpm test:e2e`                     | Run Playwright end-to-end tests (`tests/e2e/`)                      |
+| `pnpm typecheck`                    | Run TypeScript typechecking across all packages                     |
+| `pnpm lint`                         | Run ESLint across the repository                                    |
+| `pnpm format` / `pnpm format:check` | Format or check formatting with Prettier                            |
+| `pnpm admin`                        | Run the tenant & webhook management CLI (`packages/api/src/cli.ts`) |
 
 ## Key Endpoints
 
@@ -82,22 +86,22 @@ Additional internal documentation:
 
 ## Environment Variables
 
-| Variable | Purpose |
-| --- | --- |
-| `DATABASE_URL` | PostgreSQL connection string |
-| `PORT`, `HOST` | API bind address (defaults: `3000`, `0.0.0.0`) |
-| `DOMAIN_PATH` | Optional subpath mount (e.g. `/valopankki`; default `/`) |
-| `PUBLIC_URL`, `BASE_URL` | Public externally reachable URL for OIDC callbacks, discovery, and MCP metadata |
-| `WEB_DIST_PATH` | Override path to built `@valopankki/web` static files |
-| `LOG_LEVEL` | Pino log level (default `info`, `silent` in `test`) |
-| `METRICS_BEARER_TOKEN` | Bearer token protecting `GET /metrics` |
-| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET` | VersityGW / S3 storage configuration |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI` | Tunnus OIDC authentication settings |
-| `TUNNUS_URL`, `TUNNUS_RELAY_TOKEN`, `TUNNUS_MAIL_FROM` | Tunnus mail/notification relay (`TUNNUS_NOTIFICATION_TOKEN`, `TUNNUS_MAIL_RELAY_TOKEN`, `TUNNUS_SMS_RELAY_TOKEN`, `TUNNUS_PUSH_RELAY_TOKEN` also supported) |
-| `DISCOVERY_ENABLED`, `TUNNUS_CLIENT_ID`, `TUNNUS_CLIENT_SECRET`, `DISCOVERY_VENUE`, `DISCOVERY_ORGANIZATION` | Optional `@tunnus/discovery` service registration |
-| `DIRECTORY_ENABLED`, `TUNNUS_DIRECTORY_CLIENT_ID`, `TUNNUS_DIRECTORY_CLIENT_SECRET`, `DIRECTORY_STAFF_GROUP` | Optional Tunnus staff directory integration |
-| `RESOURCESPACE_URL`, `RESOURCESPACE_API_USER`, `RESOURCESPACE_API_KEY`, `RESOURCE_SPACE_CREDENTIAL_KEY` | Optional ResourceSpace integration and 32-byte AES-256-GCM key (hex or base64) for stored credentials |
-| `WORK_BACKEND`, `FFFLEET_URL`, `FFFLEET_TOKEN`, `FFFLEET_CLIENT_ID`, `FFFLEET_CLIENT_SECRET` | Image variant backend: `local` (default, uses `sharp`) or `fleet` (`fffleet`) |
+| Variable                                                                                                     | Purpose                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                                                                               | PostgreSQL connection string                                                                                                                                |
+| `PORT`, `HOST`                                                                                               | API bind address (defaults: `3000`, `0.0.0.0`)                                                                                                              |
+| `DOMAIN_PATH`                                                                                                | Optional subpath mount (e.g. `/valopankki`; default `/`)                                                                                                    |
+| `PUBLIC_URL`, `BASE_URL`                                                                                     | Public externally reachable URL for OIDC callbacks, discovery, and MCP metadata                                                                             |
+| `WEB_DIST_PATH`                                                                                              | Override path to built `@valopankki/web` static files                                                                                                       |
+| `LOG_LEVEL`                                                                                                  | Pino log level (default `info`, `silent` in `test`)                                                                                                         |
+| `METRICS_BEARER_TOKEN`                                                                                       | Bearer token protecting `GET /metrics`                                                                                                                      |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET`                          | VersityGW / S3 storage configuration                                                                                                                        |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_REDIRECT_URI`                                   | Tunnus OIDC authentication settings                                                                                                                         |
+| `TUNNUS_URL`, `TUNNUS_RELAY_TOKEN`, `TUNNUS_MAIL_FROM`                                                       | Tunnus mail/notification relay (`TUNNUS_NOTIFICATION_TOKEN`, `TUNNUS_MAIL_RELAY_TOKEN`, `TUNNUS_SMS_RELAY_TOKEN`, `TUNNUS_PUSH_RELAY_TOKEN` also supported) |
+| `DISCOVERY_ENABLED`, `TUNNUS_CLIENT_ID`, `TUNNUS_CLIENT_SECRET`, `DISCOVERY_VENUE`, `DISCOVERY_ORGANIZATION` | Optional `@tunnus/discovery` service registration                                                                                                           |
+| `DIRECTORY_ENABLED`, `TUNNUS_DIRECTORY_CLIENT_ID`, `TUNNUS_DIRECTORY_CLIENT_SECRET`, `DIRECTORY_STAFF_GROUP` | Optional Tunnus staff directory integration                                                                                                                 |
+| `RESOURCESPACE_URL`, `RESOURCESPACE_API_USER`, `RESOURCESPACE_API_KEY`, `RESOURCE_SPACE_CREDENTIAL_KEY`      | Optional ResourceSpace integration and 32-byte AES-256-GCM key (hex or base64) for stored credentials                                                       |
+| `WORK_BACKEND`, `FFFLEET_URL`, `FFFLEET_TOKEN`, `FFFLEET_CLIENT_ID`, `FFFLEET_CLIENT_SECRET`                 | Image variant backend: `local` (default, uses `sharp`) or `fleet` (`fffleet`)                                                                               |
 
 ## Docker & CI/CD
 
