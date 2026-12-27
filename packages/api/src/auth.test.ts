@@ -1,4 +1,4 @@
-import { describe, it, expect, afterAll, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import Fastify from 'fastify';
 import { SignJWT, exportJWK, generateKeyPair, type JWK } from 'jose';
 import {
@@ -10,6 +10,7 @@ import {
   isAgentAccount,
 } from './auth.js';
 import { prisma } from './db.js';
+import { mcpTokenAudiences } from './mcp/http.js';
 
 describe('Tunnus OIDC Authentication & Rights Management', () => {
   it('parses parish-scoped and global valopankki groups accurately', () => {
@@ -301,5 +302,72 @@ describe('Identity provider token claims', () => {
     expect(isAgentAccount(verified.accountType)).toBe(true);
     expect(isAgentAccount('person')).toBe(false);
     expect(isAgentAccount(null)).toBe(false);
+  });
+});
+
+describe('MCP token audiences', () => {
+  const issuer = 'https://tunnus.mcp-audience.test';
+  let privateKey: CryptoKey;
+  let publicJwk: JWK;
+
+  beforeAll(async () => {
+    const pair = await generateKeyPair('RS256');
+    privateKey = pair.privateKey;
+    publicJwk = { ...(await exportJWK(pair.publicKey)), kid: 'mcp-key', alg: 'RS256' };
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url === `${issuer}/.well-known/openid-configuration`) {
+          return new Response(JSON.stringify({ issuer, jwks_uri: `${issuer}/jwks` }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (url === `${issuer}/jwks`) {
+          return new Response(JSON.stringify({ keys: [publicJwk] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response('not found', { status: 404 });
+      }),
+    );
+  });
+
+  async function tokenFor(audience: string) {
+    return new SignJWT({ sub: 'mcp-audience-user', groups: [] })
+      .setProtectedHeader({ alg: 'RS256', kid: 'mcp-key' })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey);
+  }
+
+  it('accepts the /mcp address as an audience, but not other addresses', async () => {
+    const audiences = mcpTokenAudiences('valopankki-client', 'https://valopankki.example.org/');
+    expect(audiences).toEqual(['valopankki-client', 'https://valopankki.example.org/mcp']);
+
+    const mcpToken = await tokenFor('https://valopankki.example.org/mcp');
+    const verified = await verifyTunnusToken(mcpToken, { issuer, audience: audiences });
+    expect(verified.sub).toBe('mcp-audience-user');
+
+    const apiToken = await tokenFor('https://valopankki.example.org');
+    await expect(verifyTunnusToken(apiToken, { issuer, audience: audiences })).rejects.toThrow();
+    const otherToken = await tokenFor('https://evil.example.org/mcp');
+    await expect(verifyTunnusToken(otherToken, { issuer, audience: audiences })).rejects.toThrow();
+  });
+
+  it('keeps only the client id when no public URL is configured', () => {
+    expect(mcpTokenAudiences('valopankki-client', undefined)).toEqual(['valopankki-client']);
   });
 });
