@@ -37,6 +37,22 @@ function methodNotAllowed() {
   };
 }
 
+/**
+ * Audiences accepted on /mcp: the Tunnus client id, plus this server's own /mcp address when it
+ * is configured (BASE_URL or publicUrl). It is never taken from the request Host header.
+ * Any other audience is refused by verifyTunnusToken.
+ */
+export function mcpTokenAudiences(
+  clientId: string | undefined,
+  configuredPublicUrl: string | undefined,
+): string[] {
+  const audiences = [clientId || 'valopankki'];
+  if (configuredPublicUrl) {
+    audiences.push(`${configuredPublicUrl.replace(/\/+$/, '')}/mcp`);
+  }
+  return audiences;
+}
+
 export async function mountMcpHttp(
   app: FastifyInstance,
   options: McpHttpOptions = {},
@@ -64,7 +80,12 @@ export async function mountMcpHttp(
     let payload: VerifiedTunnusToken;
 
     try {
-      payload = await verifyTunnusToken(token);
+      payload = await verifyTunnusToken(token, {
+        audience: mcpTokenAudiences(
+          process.env.OIDC_CLIENT_ID,
+          options.publicUrl || process.env.BASE_URL,
+        ),
+      });
     } catch (err) {
       return challenge(401, 'invalid_token', err instanceof Error ? err.message : 'Invalid token');
     }

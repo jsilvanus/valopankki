@@ -177,7 +177,8 @@ async function getJwks(issuer: string): Promise<RemoteJwks> {
 
 export interface VerifyTokenOptions {
   issuer?: string;
-  audience?: string;
+  /** One audience, or a list; the token must carry one of them. */
+  audience?: string | string[];
 }
 
 const NON_PRODUCTION_NODE_ENVS = new Set(['development', 'test']);
