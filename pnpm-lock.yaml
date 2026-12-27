@@ -65,8 +65,8 @@ importers:
         specifier: ^6.15.0
         version: 6.19.3(prisma@6.15.0(typescript@5.9.3))(typescript@5.9.3)
       '@tunnus/discovery':
-        specifier: 0.2.0
-        version: 0.2.0
+        specifier: 0.3.0
+        version: 0.3.0
       fastify:
         specifier: ^5.5.0
         version: 5.12.8
@@ -1529,10 +1529,10 @@ packages:
         integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==,
       }
 
-  '@tunnus/discovery@0.2.0':
+  '@tunnus/discovery@0.3.0':
     resolution:
       {
-        integrity: sha512-Koe4Wz08UAVwAJkyfPTEvE9SzgtarSFmvdbRF/L4XGbpsXLpCIVyMNaBbSRGveOMkO4TZEthbDLQCp+HWdFKqQ==,
+        integrity: sha512-ZXlESACCZm08AytgDIFrEp7+7/Vws37dFiBhk27b7Fzr5PtRPay4rCmc+bimcYlC+q0nYwC1BFyaC65M0zd8Lg==,
       }
 
   '@types/babel__core@7.20.5':
@@ -4897,7 +4897,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@tunnus/discovery@0.2.0': {}
+  '@tunnus/discovery@0.3.0': {}
 
   '@types/babel__core@7.20.5':
     dependencies:
