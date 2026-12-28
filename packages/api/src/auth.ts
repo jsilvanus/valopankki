@@ -1,6 +1,5 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { randomUUID } from 'node:crypto';
 import { prisma, withOrganizationSlug } from './db.js';
 import type { PrismaClient } from '@prisma/client';
 import { findActiveSession } from './services/webSession.js';
