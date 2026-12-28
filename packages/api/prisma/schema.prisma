@@ -165,6 +165,7 @@ model Asset {
   status         String   @default("published") // 'draft', 'published', 'archived', 'pending_deletion'
   isBrandAsset   Boolean  @default(false) @map("is_brand_asset")
   isPersonal     Boolean  @default(false) @map("is_personal")
+  namesPerson    Boolean  @default(false) @map("names_person")
   photographer   String?
   canvaDesignId  String?  @map("canva_design_id")
   designerName   String?  @map("designer_name")
