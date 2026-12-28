@@ -44,9 +44,9 @@ export function isSuperuserGroup(group: string): boolean {
   return (
     trimmed === 'valopankki-superuser' ||
     trimmed === 'valopankki-platform-admin' ||
+    trimmed === 'platform/valopankki-admin' ||
     trimmed === 'system:superuser' ||
-    trimmed === 'role:superuser' ||
-    trimmed === 'valopankki-all-admin'
+    trimmed === 'role:superuser'
   );
 }
 
@@ -310,55 +310,30 @@ function authRequired(): Refusal {
 // The same characters the Tunnus group names allow (see parseValopankkiGroup).
 export const PARISH_SLUG_PATTERN = /^[a-z0-9_-]{1,100}$/;
 
-const findOrganization = (slug: string) =>
-  withOrganizationSlug(slug, (tx) => tx.organization.findUnique({ where: { slug } }));
-
 /**
- * Finds the organization for a parish slug without creating it. Used when the person has no
- * rights there, so a request with an invented slug cannot create an organization.
+ * Slugs that name the platform itself, not a parish. Never an organization slug. The superuser
+ * group is `platform/valopankki-admin`, so "platform" would be confused with it.
  */
-async function lookupOrganization(slug: string) {
-  if (!PARISH_SLUG_PATTERN.test(slug)) return null;
-  return findOrganization(slug);
+export const RESERVED_PARISH_SLUGS: ReadonlySet<string> = new Set(['parish', 'platform']);
+
+/** True for a slug that may name an organization: the pattern, and not a reserved word. */
+export function isAllowedParishSlug(slug: string): boolean {
+  return PARISH_SLUG_PATTERN.test(slug) && !RESERVED_PARISH_SLUGS.has(slug);
 }
 
 /**
- * Finds the organization for a parish slug, creating it on first use. Runs under the slug-only
- * tenant context from db.ts, so the lookup works for the non-superuser application role. A
- * new organization is inserted under the id the same transaction sets as its tenant context.
- * Only called for a person who holds rights in that parish.
+ * Finds the organization for a parish slug. It never creates one: a parish is created only by the
+ * platform admin (POST /admin/organizations or the CLI), never as a side effect of a sign-in,
+ * a rights group or a new slug. Returns null for an unknown, invalid or reserved slug.
+ * Runs under the slug-only tenant context from db.ts, so it works for the application role.
  */
-export async function ensureOrganization(slug: string, client: PrismaClient = prisma) {
-  if (!PARISH_SLUG_PATTERN.test(slug)) return null;
-  const find = (tx: Parameters<Parameters<typeof withOrganizationSlug>[1]>[0]) =>
-    tx.organization.findUnique({ where: { slug } });
-
-  const existing = await withOrganizationSlug(slug, find, client);
-  if (existing) return existing;
-
-  try {
-    return await withOrganizationSlug(
-      slug,
-      async (tx) => {
-        const id = randomUUID();
-        await tx.$executeRawUnsafe(`SELECT set_config('app.current_org_id', $1, true)`, id);
-        return tx.organization.create({
-          data: {
-            id,
-            slug,
-            name: `${slug.charAt(0).toUpperCase() + slug.slice(1)}n seurakunta`,
-          },
-        });
-      },
-      client,
-    );
-  } catch (err: unknown) {
-    // Another request created the same parish first: read the row it made.
-    if (databaseErrorCode(err) !== 'P2002') throw err;
-    const created = await withOrganizationSlug(slug, find, client);
-    if (!created) throw err;
-    return created;
-  }
+export async function findOrganizationForParish(slug: string, client: PrismaClient = prisma) {
+  if (!isAllowedParishSlug(slug)) return null;
+  return withOrganizationSlug(
+    slug,
+    (tx) => tx.organization.findUnique({ where: { slug } }),
+    client,
+  );
 }
 
 /**
@@ -478,9 +453,7 @@ function authenticateWith(minCollection: string, minLevel: RightsLevel, enforce:
       // Organization for this parish. Created only for a person with rights there. Anyone else
       // gets the existing organization if there is one, and otherwise a refusal, so an invented
       // slug never creates a parish.
-      const org = hasAccess
-        ? await ensureOrganization(parishSlug)
-        : await lookupOrganization(parishSlug);
+      const org = await findOrganizationForParish(parishSlug);
       // Only the routes that do not enforce rights (requireAuthenticated) reach here without an
       // organization. They do not use orgId for tenant data.
       if (!org && enforce) {

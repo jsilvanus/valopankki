@@ -87,9 +87,10 @@ describe('Parish created only for a person with rights there', () => {
     expect(created).toBeNull();
   });
 
-  it('creates an organization for a parish whose slug has an underscore, for a person with rights there', async () => {
+  it('uses a parish the platform admin created, for a person with rights there', async () => {
     const slug = `foo_bar_${Date.now()}`;
     const { prisma } = await import('./db.js');
+    const org = await prisma.organization.create({ data: { name: 'Foo bar', slug } });
     const res = await app.inject({
       method: 'GET',
       url: '/api/v1/me',
@@ -100,8 +101,8 @@ describe('Parish created only for a person with rights there', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(res.json().role).toBe('admin');
-    const created = await prisma.organization.findUnique({ where: { slug } });
-    expect(created).not.toBeNull();
+    const after = await prisma.organization.findUnique({ where: { slug } });
+    expect(after?.id).toBe(org.id);
     await prisma.organization.delete({ where: { slug } });
   });
 });

@@ -1,6 +1,6 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { ensureOrganization } from './auth.js';
+import { findOrganizationForParish } from './auth.js';
 import { withTenant } from './db.js';
 
 // Application client (NOSUPERUSER, NOBYPASSRLS - production equivalent). The MCP connector and the
@@ -24,17 +24,18 @@ afterAll(async () => {
 });
 
 describe('Organization lookup for the MCP connector under RLS', () => {
-  it('creates the parish on first use and returns the same one after, as the application role', async () => {
-    const first = await ensureOrganization(slug, appPrisma);
+  it('finds an existing parish and returns the same one, as the application role', async () => {
+    await adminPrisma.organization.create({ data: { name: 'Lookup', slug } });
+    const first = await findOrganizationForParish(slug, appPrisma);
     expect(first?.slug).toBe(slug);
 
-    const second = await ensureOrganization(slug, appPrisma);
+    const second = await findOrganizationForParish(slug, appPrisma);
     expect(second?.id).toBe(first?.id);
   });
 
   it('refuses a slug that does not match the parish pattern, and creates nothing', async () => {
     const bad = `Bad Slug ${stamp}`;
-    expect(await ensureOrganization(bad, appPrisma)).toBeNull();
+    expect(await findOrganizationForParish(bad, appPrisma)).toBeNull();
     expect(await adminPrisma.organization.findUnique({ where: { slug: bad } })).toBeNull();
   });
 });

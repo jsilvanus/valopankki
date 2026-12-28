@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { prisma, withTenant } from './db.js';
+import { isAllowedParishSlug } from './auth.js';
 import { dispatchNotification, type NotificationEvent } from './notifications/dispatcher.js';
 
 function printHelp() {
@@ -98,6 +99,10 @@ async function main() {
         .toLowerCase()
         .trim()
         .replace(/[^a-z0-9_-]/g, '-');
+      if (!isAllowedParishSlug(cleanSlug)) {
+        console.error(`Error: '${cleanSlug}' is reserved and cannot be a parish slug.`);
+        process.exit(1);
+      }
       const existing = await prisma.organization.findUnique({ where: { slug: cleanSlug } });
       if (existing) {
         console.error(`Error: Organization '${cleanSlug}' already exists.`);
