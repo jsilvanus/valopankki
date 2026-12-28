@@ -19,7 +19,7 @@ $$;
 ALTER ROLE valopankki_platform WITH PASSWORD :'platform_password';
 \endif
 
-GRANT CONNECT ON DATABASE valopankki TO valopankki_platform;
+DO $$ BEGIN EXECUTE format('GRANT CONNECT ON DATABASE %I TO valopankki_platform', current_database()); END $$;
 GRANT USAGE ON SCHEMA public TO valopankki_platform;
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO valopankki_platform;
 GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO valopankki_platform;
