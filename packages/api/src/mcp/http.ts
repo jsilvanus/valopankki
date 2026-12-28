@@ -13,7 +13,7 @@ import {
   type ValopankkiRight,
 } from '../auth.js';
 import { prisma } from '../db.js';
-import { ensureOrganization } from '../auth.js';
+import { findOrganizationForParish } from '../auth.js';
 
 export interface McpHttpOptions {
   publicUrl?: string;
@@ -121,7 +121,7 @@ export async function mountMcpHttp(
 
     // Resolve tenant organization the same way as the web sign-in: under the slug context, so the
     // non-superuser application role can see it, and with the same name rule.
-    const org = await ensureOrganization(parishSlug);
+    const org = await findOrganizationForParish(parishSlug);
     if (!org) {
       return challenge(
         403,

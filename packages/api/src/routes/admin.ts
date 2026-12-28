@@ -1,4 +1,4 @@
-import { PARISH_SLUG_PATTERN } from '../auth.js';
+import { isAllowedParishSlug } from '../auth.js';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireSuperuser } from '../auth.js';
 import { prisma, withTenant } from '../db.js';
@@ -97,6 +97,14 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         .toLowerCase()
         .trim()
         .replace(/[^a-z0-9_-]/g, '-');
+      if (!isAllowedParishSlug(cleanSlug)) {
+        return reply.status(400).send({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: `The slug '${cleanSlug}' is reserved; choose another`,
+          code: 'INVALID_SLUG',
+        });
+      }
 
       const existing = await prisma.organization.findUnique({
         where: { slug: cleanSlug },
@@ -213,7 +221,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
 
       // The same slug rule as the sign-in path, so a renamed parish can always be reached.
       const newSlug = body.slug ? body.slug.toLowerCase().trim() : existing.slug;
-      if (!PARISH_SLUG_PATTERN.test(newSlug)) {
+      if (!isAllowedParishSlug(newSlug)) {
         return reply.status(400).send({
           statusCode: 400,
           error: 'Bad Request',
