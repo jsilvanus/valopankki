@@ -46,8 +46,11 @@ export function App() {
   const [currentUser, setCurrentUser] = useState<UserProfile>(PENDING_USER);
   // The name shown is the signed-in person's; the email stands in when the account has no name.
   const currentName = currentUser.name || currentUser.email || '';
-  // Uploader rights or higher may add files. Users and viewers may only take camera photos.
-  const canUploadFiles = ['uploader', 'editor', 'admin'].includes(currentUser.role);
+  // Every signed-in role may add files: uploader rights or higher to any folder, and users and
+  // viewers into their own personal folder only (the server enforces this).
+  const canUploadFiles = ['viewer', 'user', 'uploader', 'editor', 'admin'].includes(
+    currentUser.role,
+  );
 
   useEffect(() => {
     let cancelled = false;
