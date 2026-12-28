@@ -162,7 +162,7 @@ describe('Camera photos and uploads against real object storage', { timeout: 60_
     expect(mine?.previewUrl).toBeTruthy();
   });
 
-  it('a user may take a camera photo into their own folder, but not upload a file', async () => {
+  it('a user may take a camera photo and upload a file into their own folder, but not into another folder', async () => {
     const user =
       'Bearer mock:sub-cam-user:user@riihimaenseurakunta.fi:Kayttaja:parish/riihimaki/valopankki-all-user';
     const camera = multipart([
@@ -185,6 +185,7 @@ describe('Camera photos and uploads against real object storage', { timeout: 60_
     createdGroupIds.push(asset.personalGroupId);
     expect(asset.personalGroupId).not.toBe(foreignGroupId);
 
+    // An ordinary file goes into the own folder too, but not into someone else's.
     const file = multipart([
       { name: 'file', file: phonePhoto, filename: 'x.jpg', type: 'image/jpeg' },
       { name: 'title', value: 'Tiedosto user' },
@@ -196,11 +197,28 @@ describe('Camera photos and uploads against real object storage', { timeout: 60_
       headers: { authorization: user, 'content-type': file.contentType },
       payload: file.body,
     });
-    expect(fileRes.statusCode).toBe(403);
-    expect(fileRes.json().code).toBe('INSUFFICIENT_RIGHTS');
+    expect(fileRes.statusCode).toBe(200);
+    createdAssetIds.push(fileRes.json().id);
+    createdGroupIds.push(fileRes.json().personalGroupId);
+    expect(fileRes.json().personalGroupId).not.toBe(foreignGroupId);
+
+    const foreign = multipart([
+      { name: 'file', file: phonePhoto, filename: 'y.jpg', type: 'image/jpeg' },
+      { name: 'title', value: 'Toisen kansioon user' },
+      { name: 'isPersonal', value: 'true' },
+      { name: 'personalGroupId', value: foreignGroupId },
+    ]);
+    const foreignRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/assets/upload',
+      headers: { authorization: user, 'content-type': foreign.contentType },
+      payload: foreign.body,
+    });
+    expect(foreignRes.statusCode).toBe(403);
+    expect(foreignRes.json().code).toBe('INSUFFICIENT_RIGHTS');
   });
 
-  it('a viewer may take a camera photo into their own folder, but not upload a file', async () => {
+  it('a viewer may take a camera photo and upload a file into their own folder, and never a shared one', async () => {
     const viewer =
       'Bearer mock:sub-cam-viewer:viewer@riihimaenseurakunta.fi:Katselija:parish/riihimaki/valopankki-all-viewer';
 
@@ -235,7 +253,25 @@ describe('Camera photos and uploads against real object storage', { timeout: 60_
       headers: { authorization: viewer, 'content-type': file.contentType },
       payload: file.body,
     });
-    expect(fileRes.statusCode).toBe(403);
-    expect(fileRes.json().code).toBe('INSUFFICIENT_RIGHTS');
+    expect(fileRes.statusCode).toBe(200);
+    createdAssetIds.push(fileRes.json().id);
+    createdGroupIds.push(fileRes.json().personalGroupId);
+    expect(fileRes.json().personalGroupId).not.toBe(foreignGroupId);
+
+    const shared = multipart([
+      { name: 'file', file: phonePhoto, filename: 'y.jpg', type: 'image/jpeg' },
+      { name: 'title', value: 'Yhteiseen kansioon' },
+      { name: 'isPersonal', value: 'false' },
+    ]);
+    const sharedRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/assets/upload',
+      headers: { authorization: viewer, 'content-type': shared.contentType },
+      payload: shared.body,
+    });
+    expect(sharedRes.statusCode).toBe(200);
+    createdAssetIds.push(sharedRes.json().id);
+    createdGroupIds.push(sharedRes.json().personalGroupId);
+    expect(sharedRes.json().isPersonal).toBe(true);
   });
 });

@@ -195,18 +195,26 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       // A photo taken with the camera always goes to the person's own folder, whatever folder the
       // page has open. The server decides this, not the page.
       const fromCamera = fields.captureSource?.value === 'camera';
-      // Only camera photos are open to users and viewers. Files, and any other folder, need uploader.
-      if (!fromCamera && !auth.canAccess('all', 'uploader')) {
-        return reply.status(403).send({
-          statusCode: 403,
-          error: 'Forbidden',
-          message:
-            "Restricted: 'user' and 'viewer' rights may only take camera photos into their own folder. Uploading files requires 'uploader' rights or higher.",
-          code: 'INSUFFICIENT_RIGHTS',
-        });
-      }
-      const isPersonal = fromCamera || fields.isPersonal?.value === 'true';
+      // Users and viewers may also upload ordinary files, but only into their own personal folder,
+      // with the same size and type limits as everyone else. Other folders need uploader rights.
+      const canUploadAnywhere = auth.canAccess('all', 'uploader');
+      const restricted = !fromCamera && !canUploadAnywhere;
       const requestedGroupId = fromCamera ? null : fields.personalGroupId?.value?.trim() || null;
+      if (restricted && requestedGroupId) {
+        const ownGroup = await withTenant(auth.orgId, (tx) =>
+          tx.personalGroup.findFirst({ where: { id: requestedGroupId, userId: auth.userId } }),
+        );
+        if (!ownGroup) {
+          return reply.status(403).send({
+            statusCode: 403,
+            error: 'Forbidden',
+            message:
+              "Restricted: 'user' and 'viewer' rights may only upload into their own personal folder.",
+            code: 'INSUFFICIENT_RIGHTS',
+          });
+        }
+      }
+      const isPersonal = fromCamera || restricted || fields.isPersonal?.value === 'true';
       const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);
       const retentionHoursRaw = fields.retentionHours?.value
         ? Number(fields.retentionHours.value)
@@ -218,7 +226,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const createdAsset = await withTenant(auth.orgId, async (tx) => {
         let validGroupId: string | null = null;
         let groupRetentionHours: number | null | undefined;
-        if (fromCamera) {
+        if (fromCamera || (restricted && !requestedGroupId)) {
           // The first own folder, or a new one the first time a photo is taken.
           const own =
             (await tx.personalGroup.findFirst({

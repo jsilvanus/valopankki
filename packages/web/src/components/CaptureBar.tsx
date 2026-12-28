@@ -66,7 +66,7 @@ export const CaptureBar: React.FC<CaptureBarProps> = ({
       />
 
       <div className="capture-bar-pill">
-        {/* Gallery picker: uploaders only */}
+        {/* Gallery picker: everyone signed in (users and viewers into their own folder only) */}
         {canUploadFiles && (
           <button
             type="button"
