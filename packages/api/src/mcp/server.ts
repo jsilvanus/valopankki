@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, type BrandKit } from '@prisma/client';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { RequestHandlerExtra } from '@modelcontextprotocol/sdk/shared/protocol.js';
 import {
@@ -8,16 +8,17 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { withTenant } from '../db.js';
-import {
-  detectAssetFormat,
-  buildOriginalKey,
-  putObject,
-  getPresignedDownloadUrl,
-  deleteObject,
-} from '../storage.js';
+import { detectAssetFormat, buildOriginalKey, putObject, deleteObject } from '../storage.js';
 import { processAssetVariants } from '../variants.js';
 import { dispatchNotification } from '../notifications/dispatcher.js';
 import type { RightsLevel } from '../auth.js';
+import {
+  McpAppError,
+  assertNoMarkers,
+  maskPersonalText,
+  personReference,
+  safeErrorMessage,
+} from './personal.js';
 
 type Extra = RequestHandlerExtra<ServerRequest, ServerNotification>;
 
@@ -34,6 +35,14 @@ export interface ValopankkiMcpOptions {
   orgId: string;
   userId: string;
   parishSlug: string;
+  rightsLevel: RightsLevel;
+  /** Server secret for person references. Defaults to RESOURCE_SPACE_CREDENTIAL_KEY. */
+  personReferenceSecret?: string;
+}
+
+interface Caller {
+  orgId: string;
+  userId: string;
   rightsLevel: RightsLevel;
 }
 
@@ -55,40 +64,103 @@ function errorResult(message: string): CallToolResult {
   };
 }
 
+function callerFrom(extra: Extra | undefined, options: ValopankkiMcpOptions): Caller {
+  const auth = extra?.authInfo;
+  return {
+    orgId: (auth?.extra?.orgId as string) || options.orgId,
+    userId: (auth?.extra?.userId as string) || options.userId,
+    rightsLevel: (auth?.extra?.rightsLevel as RightsLevel) || options.rightsLevel,
+  };
+}
+
 function checkToolAuth(
   extra: Extra,
   requiredLevel: RightsLevel,
   options: ValopankkiMcpOptions,
-):
-  | { ok: true; orgId: string; userId: string; rightsLevel: RightsLevel }
-  | { error: CallToolResult } {
-  const auth = extra.authInfo;
-  const callerLevel = (auth?.extra?.rightsLevel as RightsLevel) || options.rightsLevel;
-  const callerOrgId = (auth?.extra?.orgId as string) || options.orgId;
-  const callerUserId = (auth?.extra?.userId as string) || options.userId;
+): { ok: true; caller: Caller } | { error: CallToolResult } {
+  const caller = callerFrom(extra, options);
 
   const reqRank = RIGHTS_LEVEL_RANK[requiredLevel] || 1;
-  const callerRank = RIGHTS_LEVEL_RANK[callerLevel] || 1;
+  const callerRank = RIGHTS_LEVEL_RANK[caller.rightsLevel] || 1;
 
   if (callerRank < reqRank) {
     return {
       error: errorResult(
-        `Insufficient permissions: tool requires '${requiredLevel}' rights, but caller has '${callerLevel}'.`,
+        `Insufficient permissions: tool requires '${requiredLevel}' rights, but caller has '${caller.rightsLevel}'.`,
       ),
     };
   }
 
+  return { ok: true, caller };
+}
+
+/** Assets a caller may read: published, and not another person's own pictures. */
+function readableAssetWhere(caller: Caller): Prisma.AssetWhereInput {
+  return { status: 'published', ...ownableAssetWhere(caller) };
+}
+
+/** Assets a caller may change: not another person's own pictures. */
+function ownableAssetWhere(caller: Caller): Prisma.AssetWhereInput {
   return {
-    ok: true,
-    orgId: callerOrgId,
-    userId: callerUserId,
-    rightsLevel: callerLevel,
+    OR: [{ isPersonal: false }, { isPersonal: true, uploaderId: caller.userId }],
   };
+}
+
+function downloadStartUrl(publicUrl: string, assetId: string, variant: string): string {
+  // The purpose is free text and stays out of the address. The app checks sign-in at this address.
+  return `${publicUrl}/api/v1/assets/${assetId}/download-start?variant=${encodeURIComponent(variant)}`;
+}
+
+function defaultBrandKit(parishSlug: string) {
+  return {
+    id: null,
+    name: `${parishSlug.toUpperCase()} Brand Kit`,
+    primaryColors: ['#0D2C54', '#F4B942', '#FFFFFF'],
+    fonts: [
+      { name: 'Otsikot', family: 'Playfair Display' },
+      { name: 'Leipäteksti', family: 'Inter' },
+    ],
+    guidelines: 'Käytä virallisia seurakunnan värejä ja logoja.',
+    updatedAt: null,
+  };
+}
+
+/** Brand kit as the AI may see it: built from an allow-list, so a new column stays hidden. */
+function brandKitView(kit: BrandKit | null, parishSlug: string) {
+  if (!kit) return defaultBrandKit(parishSlug);
+  return {
+    id: kit.id,
+    name: maskPersonalText(kit.name),
+    primaryColors: kit.primaryColors,
+    fonts: kit.fonts,
+    guidelines: maskPersonalText(kit.guidelines),
+    updatedAt: kit.updatedAt.toISOString(),
+  };
+}
+
+function logoView(logo: { id: string; title: string; format: string }, publicUrl: string) {
+  return {
+    id: logo.id,
+    title: maskPersonalText(logo.title),
+    format: logo.format,
+    downloadUrl: downloadStartUrl(publicUrl, logo.id, 'thumb_320'),
+  };
+}
+
+/** Run a read for a resource: the AI only sees the app's own messages. */
+async function safeRead<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    throw new Error(safeErrorMessage(err));
+  }
 }
 
 export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpServer {
   const { publicUrl, orgId, parishSlug, rightsLevel } = options;
   const userRank = RIGHTS_LEVEL_RANK[rightsLevel] || 1;
+  const personSecret =
+    options.personReferenceSecret ?? process.env.RESOURCE_SPACE_CREDENTIAL_KEY?.trim();
 
   const server = new McpServer(
     {
@@ -117,34 +189,21 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       description:
         'Official parish brand kit including color palette, fonts, guidelines, and logos',
     },
-    async (uri) => {
-      const data = await withTenant(orgId, async (tx) => {
-        const brandKit = await tx.brandKit.findFirst({ where: { orgId } });
-        const logos = await tx.asset.findMany({
-          where: { orgId, isBrandAsset: true, status: 'published' },
-          take: 10,
-          include: { variants: true },
-        });
-
-        return {
-          brandKit: brandKit || {
-            name: `${parishSlug.toUpperCase()} Brand Kit`,
-            colors: [
-              { name: 'Kirkonsininen', hex: '#0D2C54', role: 'primary' },
-              { name: 'Kultakeltainen', hex: '#F4B942', role: 'accent' },
-            ],
-            primaryFont: 'Inter',
-            headingFont: 'Playfair Display',
-            guidelines: 'Käytä virallisia seurakunnan värejä ja logoja.',
-          },
-          logos: logos.map((l) => ({
-            id: l.id,
-            title: l.title,
-            format: l.format,
-            variants: l.variants.map((v) => ({ type: v.variantType, format: v.format })),
-          })),
-        };
-      });
+    async (uri, extra) => {
+      const caller = callerFrom(extra, options);
+      const data = await safeRead(() =>
+        withTenant(orgId, async (tx) => {
+          const brandKit = await tx.brandKit.findFirst({ where: { orgId } });
+          const logos = await tx.asset.findMany({
+            where: { orgId, isBrandAsset: true, ...readableAssetWhere(caller) },
+            take: 10,
+          });
+          return {
+            brandKit: brandKitView(brandKit, parishSlug),
+            logos: logos.map((l) => logoView(l, publicUrl)),
+          };
+        }),
+      );
 
       return {
         contents: [
@@ -166,12 +225,14 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       description: 'List of media collections and asset counts in the parish library',
     },
     async (uri) => {
-      const collections = await withTenant(orgId, async (tx) => {
-        return tx.collection.findMany({
-          where: { orgId },
-          include: { _count: { select: { assets: true } } },
-        });
-      });
+      const collections = await safeRead(() =>
+        withTenant(orgId, async (tx) => {
+          return tx.collection.findMany({
+            where: { orgId },
+            include: { _count: { select: { assets: true } } },
+          });
+        }),
+      );
 
       return {
         contents: [
@@ -181,9 +242,9 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             text: JSON.stringify(
               collections.map((c) => ({
                 id: c.id,
-                name: c.name,
+                name: maskPersonalText(c.name),
                 type: c.type,
-                description: c.description,
+                description: maskPersonalText(c.description),
                 assetCount: c._count.assets,
               })),
               null,
@@ -203,16 +264,19 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       description:
         'Metadata, formats, dimensions, and available variant aspect ratios for an asset',
     },
-    async (uri, variables) => {
+    async (uri, variables, extra) => {
+      const caller = callerFrom(extra, options);
       const assetId = String(variables.asset_id);
-      const asset = await withTenant(orgId, async (tx) => {
-        return tx.asset.findUnique({
-          where: { id: assetId },
-          include: { variants: true },
-        });
-      });
+      const asset = await safeRead(() =>
+        withTenant(orgId, async (tx) => {
+          return tx.asset.findFirst({
+            where: { id: assetId, ...readableAssetWhere(caller) },
+            include: { variants: true },
+          });
+        }),
+      );
 
-      if (!asset) throw new Error(`Asset not found: ${assetId}`);
+      if (!asset) throw new Error('Asset not found');
 
       return {
         contents: [
@@ -222,12 +286,12 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             text: JSON.stringify(
               {
                 id: asset.id,
-                title: asset.title,
-                description: asset.description,
+                title: maskPersonalText(asset.title),
+                description: maskPersonalText(asset.description),
                 format: asset.format,
                 kind: asset.kind,
                 dominantColors: asset.dominantColors,
-                tags: asset.tags,
+                tags: asset.tags.map((t) => maskPersonalText(t)),
                 width: asset.width,
                 height: asset.height,
                 variants: asset.variants.map((v) => ({
@@ -278,19 +342,24 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     async (args, extra) => {
       const auth = checkToolAuth(extra, 'viewer', options);
       if ('error' in auth) return auth.error;
+      const { caller } = auth;
 
       try {
-        const data = await withTenant(auth.orgId, async (tx) => {
-          const where: Record<string, unknown> = {
-            orgId: auth.orgId,
-            status: 'published',
+        const data = await withTenant(caller.orgId, async (tx) => {
+          const where: Prisma.AssetWhereInput = {
+            orgId: caller.orgId,
+            ...readableAssetWhere(caller),
           };
 
           if (args.query) {
-            where.OR = [
-              { title: { contains: args.query, mode: 'insensitive' } },
-              { description: { contains: args.query, mode: 'insensitive' } },
-              { tags: { has: args.query.toLowerCase() } },
+            where.AND = [
+              {
+                OR: [
+                  { title: { contains: args.query, mode: 'insensitive' } },
+                  { description: { contains: args.query, mode: 'insensitive' } },
+                  { tags: { has: args.query.toLowerCase() } },
+                ],
+              },
             ];
           }
 
@@ -328,25 +397,25 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
           return items.map((a) => ({
             id: a.id,
-            title: a.title,
+            title: maskPersonalText(a.title),
             format: a.format,
             kind: a.kind,
             isBrandAsset: a.isBrandAsset,
             dominantColors: a.dominantColors,
-            tags: a.tags,
+            tags: a.tags.map((t) => maskPersonalText(t)),
             variants: a.variants.map((v) => ({
               type: v.variantType,
               format: v.format,
               width: v.width,
               height: v.height,
             })),
-            thumbnailUrl: `${publicUrl}/api/v1/assets/${a.id}/download-start?variant=thumb_320`,
+            thumbnailUrl: downloadStartUrl(publicUrl, a.id, 'thumb_320'),
           }));
         });
 
         return result({ items: data, count: data.length });
       } catch (err) {
-        return errorResult(err instanceof Error ? err.message : String(err));
+        return errorResult(safeErrorMessage(err));
       }
     },
   );
@@ -362,40 +431,29 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     async (_args, extra) => {
       const auth = checkToolAuth(extra, 'viewer', options);
       if ('error' in auth) return auth.error;
+      const { caller } = auth;
 
       try {
-        const data = await withTenant(auth.orgId, async (tx) => {
-          const brandKit = await tx.brandKit.findFirst({ where: { orgId: auth.orgId } });
+        const data = await withTenant(caller.orgId, async (tx) => {
+          const brandKit = await tx.brandKit.findFirst({ where: { orgId: caller.orgId } });
           const logos = await tx.asset.findMany({
-            where: { orgId: auth.orgId, isBrandAsset: true, status: 'published' },
+            where: {
+              orgId: caller.orgId,
+              isBrandAsset: true,
+              ...readableAssetWhere(caller),
+            },
             take: 10,
-            include: { variants: true },
           });
 
           return {
-            brandKit: brandKit || {
-              name: `${parishSlug.toUpperCase()} Brand Kit`,
-              colors: [
-                { name: 'Kirkonsininen', hex: '#0D2C54', role: 'primary' },
-                { name: 'Kultakeltainen', hex: '#F4B942', role: 'accent' },
-                { name: 'Puhdas Valkoinen', hex: '#FFFFFF', role: 'background' },
-              ],
-              primaryFont: 'Inter',
-              headingFont: 'Playfair Display',
-              guidelines: 'Käytä virallisia seurakunnan värejä ja logoja.',
-            },
-            logos: logos.map((l) => ({
-              id: l.id,
-              title: l.title,
-              format: l.format,
-              downloadUrl: `${publicUrl}/api/v1/assets/${l.id}/download-start?variant=thumb_320`,
-            })),
+            brandKit: brandKitView(brandKit, parishSlug),
+            logos: logos.map((l) => logoView(l, publicUrl)),
           };
         });
 
         return result(data);
       } catch (err) {
-        return errorResult(err instanceof Error ? err.message : String(err));
+        return errorResult(safeErrorMessage(err));
       }
     },
   );
@@ -406,7 +464,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'valopankki_get_asset_download_url',
     {
       description:
-        "[Requires: viewer/user] Issue a 1-hour presigned S3 download URL for an asset variant. Note: 'viewer' rights are for browsing only and restricted to smaller preview versions (thumb_320); 'user' rights or higher can download all sizes including original full-resolution master. Automatically records usage log.",
+        "[Requires: viewer/user] Return the app's tracked download address for an asset variant. The address needs the same sign-in as the app and records a usage log. Note: 'viewer' rights are for browsing only and restricted to smaller preview versions (thumb_320); 'user' rights or higher can download all sizes including original full-resolution master.",
       inputSchema: {
         asset_id: z.string().describe('Canonical UUID of the asset'),
         variant: z
@@ -425,19 +483,15 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           .string()
           .optional()
           .describe('Context or reason for requesting the download URL'),
-        tracked_download: z
-          .boolean()
-          .default(true)
-          .optional()
-          .describe('Return tracked proxy redirect URL (default: true)'),
       },
     },
     async (args, extra) => {
       const auth = checkToolAuth(extra, 'viewer', options);
       if ('error' in auth) return auth.error;
+      const { caller } = auth;
 
       const variantType = args.variant || 'preview_1080p';
-      const callerRank = RIGHTS_LEVEL_RANK[auth.rightsLevel] || 1;
+      const callerRank = RIGHTS_LEVEL_RANK[caller.rightsLevel] || 1;
 
       // Restrict viewer to smaller px versions (thumb_320) only:
       if (callerRank < RIGHTS_LEVEL_RANK.user && variantType !== 'thumb_320') {
@@ -447,44 +501,34 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       }
 
       try {
-        const data = await withTenant(auth.orgId, async (tx) => {
-          const asset = await tx.asset.findUnique({
-            where: { id: args.asset_id },
+        const data = await withTenant(caller.orgId, async (tx) => {
+          const asset = await tx.asset.findFirst({
+            where: { id: args.asset_id, ...readableAssetWhere(caller) },
             include: { variants: true },
           });
 
-          if (!asset) throw new Error(`Asset not found: ${args.asset_id}`);
+          if (!asset) throw new McpAppError('Asset not found');
 
-          let s3Key = asset.s3OriginalKey;
-          let matchedFormat = asset.format;
-          let matchedWidth = asset.width;
-          let matchedHeight = asset.height;
-
-          if (variantType !== 'original') {
-            const v = asset.variants.find((item) => item.variantType === variantType);
-            if (v) {
-              s3Key = v.s3Key;
-              matchedFormat = v.format;
-              matchedWidth = v.width;
-              matchedHeight = v.height;
-            }
-          }
+          const matchedVariant =
+            variantType === 'original'
+              ? null
+              : (asset.variants.find((item) => item.variantType === variantType) ?? null);
+          const matchedFormat = matchedVariant?.format ?? asset.format;
+          const matchedWidth = matchedVariant?.width ?? asset.width;
+          const matchedHeight = matchedVariant?.height ?? asset.height;
 
           // MANDATORY USAGE LOG: Record download_url_issued
           const log = await tx.assetUsageLog.create({
             data: {
-              orgId: auth.orgId,
+              orgId: caller.orgId,
               assetId: asset.id,
-              userId: auth.userId,
+              userId: caller.userId,
               channel: 'mcp_download_url',
               canvaDesignTitle: args.purpose || `Download URL issued via MCP (${variantType})`,
             },
           });
 
-          const directS3Url = await getPresignedDownloadUrl(s3Key, 3600);
-          const trackedUrl = `${publicUrl}/api/v1/assets/${asset.id}/download-start?variant=${variantType}&purpose=${encodeURIComponent(args.purpose || 'MCP')}`;
-
-          dispatchNotification(auth.orgId, 'asset.used', {
+          dispatchNotification(caller.orgId, 'asset.used', {
             asset: {
               id: asset.id,
               title: asset.title,
@@ -493,28 +537,26 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             },
             context: {
               channel: 'mcp_download_url',
-              userId: auth.userId,
+              userId: caller.userId,
               canvaDesignTitle: args.purpose || `Download URL issued via MCP (${variantType})`,
             },
           }).catch(() => {});
 
           return {
-            url: args.tracked_download !== false ? trackedUrl : directS3Url,
-            directS3Url,
+            url: downloadStartUrl(publicUrl, asset.id, variantType),
             usageLogId: log.id,
             assetId: asset.id,
-            assetTitle: asset.title,
+            assetTitle: maskPersonalText(asset.title),
             variant: variantType,
             format: matchedFormat,
             width: matchedWidth,
             height: matchedHeight,
-            expiresInSeconds: 3600,
           };
         });
 
         return result(data);
       } catch (err) {
-        return errorResult(err instanceof Error ? err.message : String(err));
+        return errorResult(safeErrorMessage(err));
       }
     },
   );
@@ -526,7 +568,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       'valopankki_use_asset',
       {
         description:
-          "[Requires: user] Request asset for insertion/publication in an AI workflow or creative design tool, logging explicit usage details. Requires 'user' rights or higher (not allowed for browsing-only viewer).",
+          "[Requires: user] Request asset for insertion/publication in an AI workflow or creative design tool, logging explicit usage details. Returns the app's tracked download address, which needs the same sign-in. Requires 'user' rights or higher (not allowed for browsing-only viewer).",
         inputSchema: {
           asset_id: z.string().describe('Canonical UUID of the asset to use'),
           variant: z
@@ -553,40 +595,33 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       async (args, extra) => {
         const auth = checkToolAuth(extra, 'user', options);
         if ('error' in auth) return auth.error;
+        const { caller } = auth;
 
         try {
+          assertNoMarkers(args.agent_name, args.purpose, args.target_platform);
           const variantType = args.variant || 'original';
+          const designTitle = `[${args.agent_name} -> ${args.target_platform || 'mcp-agent'}] ${args.purpose}`;
 
-          const data = await withTenant(auth.orgId, async (tx) => {
-            const asset = await tx.asset.findUnique({
-              where: { id: args.asset_id },
+          const data = await withTenant(caller.orgId, async (tx) => {
+            const asset = await tx.asset.findFirst({
+              where: { id: args.asset_id, ...readableAssetWhere(caller) },
               include: { variants: true },
             });
 
-            if (!asset || asset.status === 'withdrawn') {
-              throw new Error(`Asset not found or withdrawn: ${args.asset_id}`);
-            }
-
-            let s3Key = asset.s3OriginalKey;
-            if (variantType !== 'original') {
-              const v = asset.variants.find((item) => item.variantType === variantType);
-              if (v) s3Key = v.s3Key;
-            }
+            if (!asset) throw new McpAppError('Asset not found or withdrawn');
 
             // Record immutable usage log
             const log = await tx.assetUsageLog.create({
               data: {
-                orgId: auth.orgId,
+                orgId: caller.orgId,
                 assetId: asset.id,
-                userId: auth.userId,
+                userId: caller.userId,
                 channel: 'mcp',
-                canvaDesignTitle: `[${args.agent_name} -> ${args.target_platform || 'mcp-agent'}] ${args.purpose}`,
+                canvaDesignTitle: designTitle,
               },
             });
 
-            const downloadUrl = await getPresignedDownloadUrl(s3Key, 3600);
-
-            dispatchNotification(auth.orgId, 'asset.used', {
+            dispatchNotification(caller.orgId, 'asset.used', {
               asset: {
                 id: asset.id,
                 title: asset.title,
@@ -595,8 +630,8 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
               },
               context: {
                 channel: 'mcp',
-                userId: auth.userId,
-                canvaDesignTitle: `[${args.agent_name} -> ${args.target_platform || 'mcp-agent'}] ${args.purpose}`,
+                userId: caller.userId,
+                canvaDesignTitle: designTitle,
               },
             }).catch(() => {});
 
@@ -604,10 +639,10 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
               usageLogId: log.id,
               asset: {
                 id: asset.id,
-                title: asset.title,
+                title: maskPersonalText(asset.title),
                 format: asset.format,
                 variant: variantType,
-                downloadUrl,
+                downloadUrl: downloadStartUrl(publicUrl, asset.id, variantType),
               },
               recordedAt: log.timestamp.toISOString(),
             };
@@ -615,7 +650,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
           return result(data);
         } catch (err) {
-          return errorResult(err instanceof Error ? err.message : String(err));
+          return errorResult(safeErrorMessage(err));
         }
       },
     );
@@ -626,7 +661,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     'valopankki_list_recent_usage',
     {
       description:
-        '[Requires: viewer] Audit recent asset usage logs across Canva, MCP agents, and web downloads.',
+        '[Requires: viewer] Audit recent asset usage logs across Canva, MCP agents, and web downloads. Users appear as person references, and the free-text design context is not returned.',
       inputSchema: {
         asset_id: z.string().optional().describe('Optional filter by asset UUID'),
         limit: z
@@ -642,10 +677,14 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
     async (args, extra) => {
       const auth = checkToolAuth(extra, 'viewer', options);
       if ('error' in auth) return auth.error;
+      const { caller } = auth;
 
       try {
-        const data = await withTenant(auth.orgId, async (tx) => {
-          const where: Record<string, unknown> = { orgId: auth.orgId };
+        const data = await withTenant(caller.orgId, async (tx) => {
+          const where: Prisma.AssetUsageLogWhereInput = {
+            orgId: caller.orgId,
+            asset: ownableAssetWhere(caller),
+          };
           if (args.asset_id) where.assetId = args.asset_id;
 
           const logs = await tx.assetUsageLog.findMany({
@@ -658,17 +697,17 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           return logs.map((l) => ({
             id: l.id,
             assetId: l.assetId,
-            assetTitle: l.asset.title,
+            assetTitle: maskPersonalText(l.asset.title),
             format: l.asset.format,
             channel: l.channel,
-            context: l.canvaDesignTitle,
+            user: l.userId ? personReference(personSecret, parishSlug, l.userId) : null,
             timestamp: l.timestamp.toISOString(),
           }));
         });
 
         return result({ logs: data, count: data.length });
       } catch (err) {
-        return errorResult(err instanceof Error ? err.message : String(err));
+        return errorResult(safeErrorMessage(err));
       }
     },
   );
@@ -704,19 +743,21 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       async (args, extra) => {
         const auth = checkToolAuth(extra, 'uploader', options);
         if ('error' in auth) return auth.error;
+        const { caller } = auth;
 
         try {
+          assertNoMarkers(args.title, args.description, ...(args.tags || []));
           const buffer = Buffer.from(args.content_base64, 'base64');
           const { format, mimeType } = detectAssetFormat(args.filename);
           const kind = args.file_type || (format === 'svg' ? 'logo' : 'graphic');
           const tags = (args.tags || []).map((t) => t.trim().toLowerCase());
 
           // 1. Create asset and upload master in first committed transaction
-          const asset = await withTenant(auth.orgId, async (tx) => {
+          const asset = await withTenant(caller.orgId, async (tx) => {
             const newAsset = await tx.asset.create({
               data: {
-                orgId: auth.orgId,
-                uploaderId: auth.userId,
+                orgId: caller.orgId,
+                uploaderId: caller.userId,
                 title: args.title,
                 description: args.description || null,
                 format,
@@ -731,7 +772,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
               },
             });
 
-            const originalKey = buildOriginalKey(auth.orgId, newAsset.id, args.filename);
+            const originalKey = buildOriginalKey(caller.orgId, newAsset.id, args.filename);
             await putObject(originalKey, buffer, mimeType);
 
             await tx.asset.update({
@@ -743,7 +784,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             if (args.collection_id) {
               const col = await tx.collection.findFirst({
                 where: {
-                  orgId: auth.orgId,
+                  orgId: caller.orgId,
                   OR: [
                     { id: args.collection_id },
                     { name: { contains: args.collection_id, mode: 'insensitive' } },
@@ -761,9 +802,9 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           });
 
           // 2. Process variants via sharp (asset is now committed in DB)
-          const variantResult = await processAssetVariants(auth.orgId, asset.id);
+          const variantResult = await processAssetVariants(caller.orgId, asset.id);
 
-          dispatchNotification(auth.orgId, 'asset.created', {
+          dispatchNotification(caller.orgId, 'asset.created', {
             asset: {
               id: asset.id,
               title: asset.title,
@@ -774,17 +815,17 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             },
             context: {
               channel: 'mcp_upload',
-              userId: auth.userId,
+              userId: caller.userId,
             },
           }).catch(() => {});
 
           // 3. Record upload log
-          await withTenant(auth.orgId, async (tx) => {
+          await withTenant(caller.orgId, async (tx) => {
             await tx.assetUsageLog.create({
               data: {
-                orgId: auth.orgId,
+                orgId: caller.orgId,
                 assetId: asset.id,
-                userId: auth.userId,
+                userId: caller.userId,
                 channel: 'mcp_upload',
                 canvaDesignTitle: `Uploaded via MCP tool: ${args.title}`,
               },
@@ -793,14 +834,14 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
           return result({
             assetId: asset.id,
-            title: asset.title,
+            title: maskPersonalText(asset.title),
             format: asset.format,
             kind: asset.kind,
             variantsGenerated: variantResult.variantsCount,
             dominantColors: variantResult.dominantColors,
           });
         } catch (err) {
-          return errorResult(err instanceof Error ? err.message : String(err));
+          return errorResult(safeErrorMessage(err));
         }
       },
     );
@@ -822,11 +863,16 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       async (args, extra) => {
         const auth = checkToolAuth(extra, 'editor', options);
         if ('error' in auth) return auth.error;
+        const { caller } = auth;
 
         try {
-          const updated = await withTenant(auth.orgId, async (tx) => {
-            const asset = await tx.asset.findUnique({ where: { id: args.asset_id } });
-            if (!asset) throw new Error(`Asset not found: ${args.asset_id}`);
+          assertNoMarkers(...(args.add_tags || []), args.description);
+
+          const updated = await withTenant(caller.orgId, async (tx) => {
+            const asset = await tx.asset.findFirst({
+              where: { id: args.asset_id, ...ownableAssetWhere(caller) },
+            });
+            if (!asset) throw new McpAppError(`Asset not found: ${args.asset_id}`);
 
             let newTags = [...asset.tags];
             if (args.add_tags) {
@@ -844,19 +890,19 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             }
 
             return tx.asset.update({
-              where: { id: args.asset_id },
+              where: { id: asset.id },
               data,
             });
           });
 
           return result({
             assetId: updated.id,
-            title: updated.title,
-            tags: updated.tags,
-            description: updated.description,
+            title: maskPersonalText(updated.title),
+            tags: updated.tags.map((t) => maskPersonalText(t)),
+            description: maskPersonalText(updated.description),
           });
         } catch (err) {
-          return errorResult(err instanceof Error ? err.message : String(err));
+          return errorResult(safeErrorMessage(err));
         }
       },
     );
@@ -886,10 +932,18 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       async (args, extra) => {
         const auth = checkToolAuth(extra, 'editor', options);
         if ('error' in auth) return auth.error;
+        const { caller } = auth;
 
         try {
-          const updated = await withTenant(auth.orgId, async (tx) => {
-            const existing = await tx.brandKit.findFirst({ where: { orgId: auth.orgId } });
+          assertNoMarkers(
+            args.guidelines,
+            args.primary_font,
+            args.heading_font,
+            ...(args.colors || []).flatMap((c) => [c.name, c.role]),
+          );
+
+          const updated = await withTenant(caller.orgId, async (tx) => {
+            const existing = await tx.brandKit.findFirst({ where: { orgId: caller.orgId } });
             const primaryColors = args.colors
               ? args.colors.map((c) => c.hex)
               : existing?.primaryColors || ['#0D2C54', '#F4B942'];
@@ -914,7 +968,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             } else {
               return tx.brandKit.create({
                 data: {
-                  orgId: auth.orgId,
+                  orgId: caller.orgId,
                   name: `${parishSlug.toUpperCase()} Brand Kit`,
                   primaryColors,
                   fonts,
@@ -924,9 +978,9 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             }
           });
 
-          return result(updated);
+          return result(brandKitView(updated, parishSlug));
         } catch (err) {
-          return errorResult(err instanceof Error ? err.message : String(err));
+          return errorResult(safeErrorMessage(err));
         }
       },
     );
@@ -945,27 +999,28 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
       async (args, extra) => {
         const auth = checkToolAuth(extra, 'admin', options);
         if ('error' in auth) return auth.error;
+        const { caller } = auth;
 
         try {
-          await withTenant(auth.orgId, async (tx) => {
-            const asset = await tx.asset.findUnique({
-              where: { id: args.asset_id },
+          await withTenant(caller.orgId, async (tx) => {
+            const asset = await tx.asset.findFirst({
+              where: { id: args.asset_id, ...ownableAssetWhere(caller) },
               include: { variants: true },
             });
 
-            if (!asset) throw new Error(`Asset not found: ${args.asset_id}`);
+            if (!asset) throw new McpAppError(`Asset not found: ${args.asset_id}`);
 
             for (const v of asset.variants) {
               await deleteObject(v.s3Key).catch(() => {});
             }
             await deleteObject(asset.s3OriginalKey).catch(() => {});
 
-            await tx.asset.delete({ where: { id: args.asset_id } });
+            await tx.asset.delete({ where: { id: asset.id } });
           });
 
           return result({ success: true, deletedId: args.asset_id });
         } catch (err) {
-          return errorResult(err instanceof Error ? err.message : String(err));
+          return errorResult(safeErrorMessage(err));
         }
       },
     );
