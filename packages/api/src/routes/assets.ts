@@ -271,6 +271,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             fileSizeBytes: BigInt(buffer.length),
             s3OriginalKey: '', // will be set below
             isBrandAsset: isPersonal ? false : isBrandAsset,
+            namesPerson: fields.namesPerson?.value === 'true',
             isPersonal,
             photographer,
             sequenceNumber,
@@ -596,6 +597,7 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         tags?: string[];
         status?: string;
         isBrandAsset?: boolean;
+        namesPerson?: boolean;
         kind?: string;
         creatorEmail?: string;
       };
@@ -630,6 +632,8 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
             tags: normalizedTags ?? asset.tags,
             status: body.status ?? asset.status,
             isBrandAsset: body.isBrandAsset !== undefined ? body.isBrandAsset : asset.isBrandAsset,
+            namesPerson:
+              typeof body.namesPerson === 'boolean' ? body.namesPerson : asset.namesPerson,
             kind: body.kind ?? asset.kind,
             creatorEmail:
               body.creatorEmail !== undefined

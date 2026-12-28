@@ -28,6 +28,7 @@ export interface Asset {
   dominantColors?: string[] | undefined;
   aspectRatio?: string | undefined;
   isBrandAsset: boolean;
+  namesPerson?: boolean | undefined;
   isPersonal?: boolean | undefined;
   personalGroupId?: string | undefined;
   photographer?: string | undefined;

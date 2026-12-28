@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { Asset } from '../types.js';
-import { fetchAssetDetail } from '../api.js';
+import { fetchAssetDetail, setAssetNamesPerson } from '../api.js';
 import { X, Download, Copy, Trash2, Check, Sparkles, Palette, Info } from 'lucide-react';
 
 interface AssetDetailModalProps {
@@ -9,6 +9,8 @@ interface AssetDetailModalProps {
   onDeleteAsset: (id: string) => Promise<void>;
   onCopyText: (text: string, label: string) => void;
   onCanvaUse: (asset: Asset) => void;
+  /** Editors and admins may mark or clear "shows a person". */
+  canEdit?: boolean;
 }
 
 export function getAssetVariantUrl(asset: Asset, variantType: string): string | undefined {
@@ -24,7 +26,10 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
   onDeleteAsset,
   onCopyText,
   onCanvaUse,
+  canEdit = false,
 }) => {
+  const [namesPerson, setNamesPerson] = useState(Boolean(asset.namesPerson));
+  const [namesPersonError, setNamesPersonError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [copiedCanva, setCopiedCanva] = useState(false);
@@ -215,6 +220,45 @@ export const AssetDetailModal: React.FC<AssetDetailModalProps> = ({
                     <span className="meta-kv-label">Bränditiedosto</span>
                     <span className="meta-kv-value">
                       {asset.isBrandAsset ? 'Kyllä (Virallinen)' : 'Ei'}
+                    </span>
+                  </div>
+                  <div className="meta-kv-row">
+                    <span className="meta-kv-label">Kuvassa on ihminen</span>
+                    <span className="meta-kv-value">
+                      {canEdit ? (
+                        <label className="form-checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={namesPerson}
+                            onChange={(e) => {
+                              const value = e.target.checked;
+                              setNamesPerson(value);
+                              setNamesPersonError(null);
+                              setAssetNamesPerson(asset.id, value).catch(() => {
+                                setNamesPerson(!value);
+                                setNamesPersonError('Merkintää ei voitu tallentaa.');
+                              });
+                            }}
+                          />
+                          <span>
+                            {namesPerson
+                              ? 'Kyllä: tekoäly ei näe nimeä, kuvausta eikä tageja'
+                              : 'Ei'}
+                          </span>
+                        </label>
+                      ) : namesPerson ? (
+                        'Kyllä'
+                      ) : (
+                        'Ei'
+                      )}
+                      {namesPersonError && (
+                        <span
+                          role="alert"
+                          style={{ display: 'block', color: 'var(--color-danger, #b00020)' }}
+                        >
+                          {namesPersonError}
+                        </span>
+                      )}
                     </span>
                   </div>
                   {asset.photographer && (

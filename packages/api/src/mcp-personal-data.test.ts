@@ -334,6 +334,28 @@ describe('Personal data stays away from the AI: MCP server', () => {
     expect(body.tags).toEqual([]);
   });
 
+  it('lets the AI set the names-a-person mark but not clear it', async () => {
+    const cleared = await callTool(tokens.admin, 'valopankki_tag_asset', {
+      asset_id: namesPersonAssetId,
+      names_person: false,
+    });
+    expect(cleared.msg.result.isError).toBe(true);
+    const row = await withTenant(orgId, (tx) =>
+      tx.asset.findUnique({ where: { id: namesPersonAssetId }, select: { namesPerson: true } }),
+    );
+    expect(row?.namesPerson).toBe(true);
+
+    const set = await callTool(tokens.editor, 'valopankki_tag_asset', {
+      asset_id: sharedAssetId,
+      names_person: true,
+    });
+    expect(set.msg.result.isError).toBeUndefined();
+    const sharedRow = await withTenant(orgId, (tx) =>
+      tx.asset.findUnique({ where: { id: sharedAssetId }, select: { namesPerson: true } }),
+    );
+    expect(sharedRow?.namesPerson).toBe(true);
+  });
+
   it('refuses masked text written back, so a masked copy never overwrites a real value', async () => {
     const res = await callTool(tokens.editor, 'valopankki_tag_asset', {
       asset_id: sharedAssetId,

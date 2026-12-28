@@ -31,6 +31,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [title, setTitle] = useState('');
   const [kind, setKind] = useState<AssetKind>('graphic');
   const [isBrandAsset, setIsBrandAsset] = useState(false);
+  const [namesPerson, setNamesPerson] = useState(false);
   const [isPersonal, setIsPersonal] = useState(false);
   const [photographer, setPhotographer] = useState('');
   const [tags, setTags] = useState('');
@@ -130,6 +131,7 @@ export const UploadModal: React.FC<UploadModalProps> = ({
     formData.append('title', title.trim());
     formData.append('kind', kind);
     formData.append('isBrandAsset', String(isBrandAsset));
+    formData.append('namesPerson', String(namesPerson));
     formData.append('isPersonal', String(isPersonal));
     if (photographer.trim()) {
       formData.append('photographer', photographer.trim());
@@ -385,6 +387,17 @@ export const UploadModal: React.FC<UploadModalProps> = ({
                     />
                     Merkitse viralliseksi bränditiedostoksi (näytetään Ilme-näkymässä)
                   </span>
+                </label>
+              </div>
+
+              <div className="form-group" style={{ marginTop: '0.25rem' }}>
+                <label className="form-checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={namesPerson}
+                    onChange={(e) => setNamesPerson(e.target.checked)}
+                  />
+                  <span>Kuvassa on ihminen: tekoäly ei näe nimikenttiä, kuvausta eikä tageja</span>
                 </label>
               </div>
 
