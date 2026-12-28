@@ -89,3 +89,25 @@ export function personReference(
     .digest();
   return `person:${crockford40(digest)}`;
 }
+
+export const NAMES_PERSON_MARK = '[hidden: names a person]';
+
+/**
+ * Text fields of an asset as the AI may see them. A photo marked as naming a person shows no
+ * title, description or tags; other free text has its e-mails and phone numbers masked.
+ */
+export function assetTextView(asset: {
+  title: string;
+  description: string | null;
+  tags: string[];
+  namesPerson: boolean;
+}): { title: string; description: string | null; tags: string[] } {
+  if (asset.namesPerson) {
+    return { title: NAMES_PERSON_MARK, description: null, tags: [] };
+  }
+  return {
+    title: maskPersonalText(asset.title),
+    description: maskPersonalText(asset.description),
+    tags: asset.tags.map((t) => maskPersonalText(t)),
+  };
+}

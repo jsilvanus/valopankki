@@ -15,6 +15,7 @@ import type { RightsLevel } from '../auth.js';
 import {
   McpAppError,
   assertNoMarkers,
+  assetTextView,
   maskPersonalText,
   personReference,
   safeErrorMessage,
@@ -138,10 +139,13 @@ function brandKitView(kit: BrandKit | null, parishSlug: string) {
   };
 }
 
-function logoView(logo: { id: string; title: string; format: string }, publicUrl: string) {
+function logoView(
+  logo: { id: string; title: string; format: string; namesPerson: boolean },
+  publicUrl: string,
+) {
   return {
     id: logo.id,
-    title: maskPersonalText(logo.title),
+    title: assetTextView({ ...logo, description: null, tags: [] }).title,
     format: logo.format,
     downloadUrl: downloadStartUrl(publicUrl, logo.id, 'thumb_320'),
   };
@@ -286,12 +290,10 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             text: JSON.stringify(
               {
                 id: asset.id,
-                title: maskPersonalText(asset.title),
-                description: maskPersonalText(asset.description),
+                ...assetTextView(asset),
                 format: asset.format,
                 kind: asset.kind,
                 dominantColors: asset.dominantColors,
-                tags: asset.tags.map((t) => maskPersonalText(t)),
                 width: asset.width,
                 height: asset.height,
                 variants: asset.variants.map((v) => ({
@@ -351,6 +353,11 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             ...readableAssetWhere(caller),
           };
 
+          if (args.query || (args.tags && args.tags.length > 0)) {
+            // Photos marked as naming a person are not matched by text or tags.
+            where.namesPerson = false;
+          }
+
           if (args.query) {
             where.AND = [
               {
@@ -397,12 +404,11 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
           return items.map((a) => ({
             id: a.id,
-            title: maskPersonalText(a.title),
+            ...assetTextView(a),
             format: a.format,
             kind: a.kind,
             isBrandAsset: a.isBrandAsset,
             dominantColors: a.dominantColors,
-            tags: a.tags.map((t) => maskPersonalText(t)),
             variants: a.variants.map((v) => ({
               type: v.variantType,
               format: v.format,
@@ -546,7 +552,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             url: downloadStartUrl(publicUrl, asset.id, variantType),
             usageLogId: log.id,
             assetId: asset.id,
-            assetTitle: maskPersonalText(asset.title),
+            assetTitle: assetTextView(asset).title,
             variant: variantType,
             format: matchedFormat,
             width: matchedWidth,
@@ -639,7 +645,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
               usageLogId: log.id,
               asset: {
                 id: asset.id,
-                title: maskPersonalText(asset.title),
+                title: assetTextView(asset).title,
                 format: asset.format,
                 variant: variantType,
                 downloadUrl: downloadStartUrl(publicUrl, asset.id, variantType),
@@ -691,13 +697,23 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             where,
             take: args.limit ?? 20,
             orderBy: { timestamp: 'desc' },
-            include: { asset: { select: { title: true, format: true } } },
+            include: {
+              asset: {
+                select: {
+                  title: true,
+                  format: true,
+                  namesPerson: true,
+                  description: true,
+                  tags: true,
+                },
+              },
+            },
           });
 
           return logs.map((l) => ({
             id: l.id,
             assetId: l.assetId,
-            assetTitle: maskPersonalText(l.asset.title),
+            assetTitle: assetTextView(l.asset).title,
             format: l.asset.format,
             channel: l.channel,
             user: l.userId ? personReference(personSecret, parishSlug, l.userId) : null,
@@ -738,6 +754,12 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             .default(false)
             .optional()
             .describe('Whether this is a core brand asset'),
+          names_person: z
+            .boolean()
+            .optional()
+            .describe(
+              'Set when the photo shows a person: the AI then sees no title, description or tags of it',
+            ),
         },
       },
       async (args, extra) => {
@@ -767,6 +789,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
                 fileSizeBytes: BigInt(buffer.length),
                 s3OriginalKey: '',
                 isBrandAsset: args.is_brand_asset ?? false,
+                namesPerson: args.names_person ?? false,
                 tags,
                 status: 'published',
               },
@@ -834,7 +857,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
 
           return result({
             assetId: asset.id,
-            title: maskPersonalText(asset.title),
+            ...assetTextView(asset),
             format: asset.format,
             kind: asset.kind,
             variantsGenerated: variantResult.variantsCount,
@@ -858,6 +881,12 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
           add_tags: z.array(z.string()).optional().describe('Tags to append'),
           remove_tags: z.array(z.string()).optional().describe('Tags to remove'),
           description: z.string().optional().describe('Updated description'),
+          names_person: z
+            .boolean()
+            .optional()
+            .describe(
+              'Set when the photo shows a person: the AI then sees no title, description or tags of it',
+            ),
         },
       },
       async (args, extra) => {
@@ -888,6 +917,9 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             if (args.description !== undefined) {
               data.description = args.description;
             }
+            if (args.names_person !== undefined) {
+              data.namesPerson = args.names_person;
+            }
 
             return tx.asset.update({
               where: { id: asset.id },
@@ -895,12 +927,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             });
           });
 
-          return result({
-            assetId: updated.id,
-            title: maskPersonalText(updated.title),
-            tags: updated.tags.map((t) => maskPersonalText(t)),
-            description: maskPersonalText(updated.description),
-          });
+          return result({ assetId: updated.id, ...assetTextView(updated) });
         } catch (err) {
           return errorResult(safeErrorMessage(err));
         }

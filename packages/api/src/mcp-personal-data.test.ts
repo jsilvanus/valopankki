@@ -23,6 +23,7 @@ const PERSONAL_VALUES = [
   'liisa.lahettaja@example.test',
   'maija@example.test',
   '040 123 4567',
+  'Matti Mallikas',
 ];
 
 const PERSON_REF = /person:[0-9A-HJKMNP-TV-Z]{8}/;
@@ -72,6 +73,7 @@ describe('Personal data stays away from the AI: MCP server', () => {
   let sharedAssetId: string;
   let personalAssetId: string;
   let draftAssetId: string;
+  let namesPersonAssetId: string;
   let requestId = 0;
 
   const tokens = {
@@ -192,6 +194,22 @@ describe('Personal data stays away from the AI: MCP server', () => {
       }),
     );
     draftAssetId = draft.id;
+
+    // A photo that shows a person: marked, so the AI sees no text of it.
+    const marked = await withTenant(orgId, (tx) =>
+      tx.asset.create({
+        data: {
+          ...base,
+          title: 'Matti Mallikas alttarilla',
+          description: 'Matti Mallikas puhuu',
+          tags: ['Matti Mallikas'],
+          status: 'published',
+          uploaderId: uploader.id,
+          namesPerson: true,
+        },
+      }),
+    );
+    namesPersonAssetId = marked.id;
   });
 
   afterAll(async () => {
@@ -254,6 +272,13 @@ describe('Personal data stays away from the AI: MCP server', () => {
       await readResource(token, `valopankki://assets/${sharedAssetId}`);
       await readResource(token, `valopankki://assets/${personalAssetId}`);
       await readResource(token, `valopankki://assets/${draftAssetId}`);
+      await readResource(token, `valopankki://assets/${namesPersonAssetId}`);
+      await callTool(token, 'valopankki_search_assets', { query: 'Matti', limit: 100 });
+      await callTool(token, 'valopankki_search_assets', { tags: ['Matti Mallikas'], limit: 100 });
+      await callTool(token, 'valopankki_get_asset_download_url', {
+        asset_id: namesPersonAssetId,
+        variant: 'thumb_320',
+      });
     }
 
     const everything = seen.join('\n');
@@ -292,6 +317,21 @@ describe('Personal data stays away from the AI: MCP server', () => {
     }
     const owner = await readResource(tokens.uploader, `valopankki://assets/${personalAssetId}`);
     expect(owner.msg.result).toBeDefined();
+  });
+
+  it('hides text of a photo marked as naming a person, and leaves it out of text search', async () => {
+    const search = await callTool(tokens.viewer, 'valopankki_search_assets', {
+      query: 'Matti',
+      limit: 100,
+    });
+    const items = JSON.parse(search.msg.result.content[0].text).items as Array<{ id: string }>;
+    expect(items.find((i) => i.id === namesPersonAssetId)).toBeUndefined();
+
+    const detail = await readResource(tokens.user, `valopankki://assets/${namesPersonAssetId}`);
+    const body = JSON.parse(detail.msg.result.contents[0].text);
+    expect(body.title).toBe('[hidden: names a person]');
+    expect(body.description).toBeNull();
+    expect(body.tags).toEqual([]);
   });
 
   it('refuses masked text written back, so a masked copy never overwrites a real value', async () => {
