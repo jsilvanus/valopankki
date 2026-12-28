@@ -885,7 +885,7 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
             .boolean()
             .optional()
             .describe(
-              'Set when the photo shows a person: the AI then sees no title, description or tags of it',
+              'Set to true when the photo shows a person: the AI then sees no title, description or tags of it. Clearing is not possible here.',
             ),
         },
       },
@@ -918,7 +918,13 @@ export function createValopankkiMcpServer(options: ValopankkiMcpOptions): McpSer
               data.description = args.description;
             }
             if (args.names_person !== undefined) {
-              data.namesPerson = args.names_person;
+              // The AI may only set the mark. Clearing it is for a signed-in person in the web app.
+              if (args.names_person === false) {
+                throw new McpAppError(
+                  'The names-a-person mark can only be set here. A signed-in person clears it in the Valopankki web app.',
+                );
+              }
+              data.namesPerson = true;
             }
 
             return tx.asset.update({

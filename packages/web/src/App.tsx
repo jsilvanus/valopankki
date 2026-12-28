@@ -516,6 +516,7 @@ export function App() {
           onDeleteAsset={handleDeleteAsset}
           onCopyText={handleCopyText}
           onCanvaUse={handleCanvaUse}
+          canEdit={['editor', 'admin'].includes(currentUser.role)}
         />
       )}
 

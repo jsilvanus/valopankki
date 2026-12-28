@@ -692,6 +692,21 @@ export async function updatePersonalGroup(
   return await res.json();
 }
 
+/** Marks or clears "shows a person" on a photo. Editors and admins only. */
+export async function setAssetNamesPerson(id: string, namesPerson: boolean): Promise<Asset> {
+  const res = await apiFetch(`${API_BASE}/api/v1/assets/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }),
+    credentials: 'include',
+    body: JSON.stringify({ namesPerson }),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  return await res.json();
+}
+
 export async function restorePersonalAsset(id: string): Promise<Asset> {
   const res = await apiFetch(`${API_BASE}/api/v1/assets/${id}/restore`, {
     method: 'POST',
