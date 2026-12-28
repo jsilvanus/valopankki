@@ -1,11 +1,25 @@
 import { isAllowedParishSlug } from '../auth.js';
 import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
 import { requireSuperuser } from '../auth.js';
-import { prisma, withTenant } from '../db.js';
+import { withTenant } from '../db.js';
+import { PLATFORM_TOOLS_OFF_MESSAGE, platformPrisma } from '../platformDb.js';
+import type { PrismaClient } from '@prisma/client';
 
 export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
   // All admin routes require superuser privilege
   app.addHook('preHandler', requireSuperuser());
+  // The platform tools use the platform database login. Off when it is not configured.
+  app.addHook('preHandler', async (_request, reply) => {
+    if (!platformPrisma()) {
+      return reply.status(503).send({
+        statusCode: 503,
+        error: 'Service Unavailable',
+        message: PLATFORM_TOOLS_OFF_MESSAGE,
+        code: 'PLATFORM_TOOLS_OFF',
+      });
+    }
+  });
+  const db = (): PrismaClient => platformPrisma() as PrismaClient;
 
   // GET /api/v1/admin/tenants — List all organizations and their statistics
   app.get(
@@ -17,7 +31,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       },
     },
     async () => {
-      const orgs = await prisma.organization.findMany({
+      const orgs = await db().organization.findMany({
         orderBy: { createdAt: 'desc' },
         include: {
           _count: {
@@ -41,7 +55,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       });
 
       // Calculate total storage bytes per organization
-      const storageAggs = await prisma.asset.groupBy({
+      const storageAggs = await db().asset.groupBy({
         by: ['orgId'],
         _sum: {
           fileSizeBytes: true,
@@ -106,7 +120,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
       }
 
-      const existing = await prisma.organization.findUnique({
+      const existing = await db().organization.findUnique({
         where: { slug: cleanSlug },
       });
 
@@ -119,7 +133,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       }
 
       // Create organization and initialize default BrandKit
-      const org = await prisma.organization.create({
+      const org = await db().organization.create({
         data: {
           name: body.name.trim(),
           slug: cleanSlug,
@@ -127,21 +141,25 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       });
 
       // Initialize default brand kit under tenant context
-      await withTenant(org.id, async (tx) => {
-        await tx.brandKit.create({
-          data: {
-            orgId: org.id,
-            name: `${org.name} Pääbrändi`,
-            primaryColors: body.primaryColors || ['#0D2C54', '#F4B41A', '#F8F9FA'],
-            fonts: [
-              { name: 'Cinzel', role: 'heading' },
-              { name: 'Inter', role: 'body' },
-            ],
-            guidelines:
-              'Käytä virallisia seurakuntavärejä ja suojattuja logoja kaikessa viestinnässä.',
-          },
-        });
-      });
+      await withTenant(
+        org.id,
+        async (tx) => {
+          await tx.brandKit.create({
+            data: {
+              orgId: org.id,
+              name: `${org.name} Pääbrändi`,
+              primaryColors: body.primaryColors || ['#0D2C54', '#F4B41A', '#F8F9FA'],
+              fonts: [
+                { name: 'Cinzel', role: 'heading' },
+                { name: 'Inter', role: 'body' },
+              ],
+              guidelines:
+                'Käytä virallisia seurakuntavärejä ja suojattuja logoja kaikessa viestinnässä.',
+            },
+          });
+        },
+        db(),
+      );
 
       return reply.status(201).send(org);
     },
@@ -158,7 +176,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
     async (request, reply) => {
       const { slug } = request.params as { slug: string };
-      const org = await prisma.organization.findUnique({
+      const org = await db().organization.findUnique({
         where: { slug: slug.toLowerCase() },
         include: {
           _count: {
@@ -182,7 +200,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
       }
 
-      const storageAgg = await prisma.asset.aggregate({
+      const storageAgg = await db().asset.aggregate({
         where: { orgId: org.id },
         _sum: { fileSizeBytes: true },
       });
@@ -207,7 +225,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
       const { slug } = request.params as { slug: string };
       const body = request.body as { name?: string; slug?: string };
 
-      const existing = await prisma.organization.findUnique({
+      const existing = await db().organization.findUnique({
         where: { slug: slug.toLowerCase() },
       });
 
@@ -231,7 +249,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
       }
 
-      const updated = await prisma.organization.update({
+      const updated = await db().organization.update({
         where: { id: existing.id },
         data: {
           name: body.name ?? existing.name,
@@ -255,7 +273,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     async (request, reply) => {
       const { slug } = request.params as { slug: string };
 
-      const existing = await prisma.organization.findUnique({
+      const existing = await db().organization.findUnique({
         where: { slug: slug.toLowerCase() },
       });
 
@@ -267,7 +285,7 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         });
       }
 
-      await prisma.organization.delete({
+      await db().organization.delete({
         where: { id: existing.id },
       });
 
@@ -286,11 +304,11 @@ export const adminRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
     async () => {
       const [orgsCount, assetsCount, usagesCount, deliveriesCount, storageAgg] = await Promise.all([
-        prisma.organization.count(),
-        prisma.asset.count(),
-        prisma.assetUsageLog.count(),
-        prisma.notificationDelivery.count(),
-        prisma.asset.aggregate({ _sum: { fileSizeBytes: true } }),
+        db().organization.count(),
+        db().asset.count(),
+        db().assetUsageLog.count(),
+        db().notificationDelivery.count(),
+        db().asset.aggregate({ _sum: { fileSizeBytes: true } }),
       ]);
 
       return {

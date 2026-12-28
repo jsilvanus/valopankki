@@ -1,5 +1,17 @@
 #!/usr/bin/env node
-import { prisma, withTenant } from './db.js';
+import { withTenant } from './db.js';
+import { PLATFORM_TOOLS_OFF_MESSAGE, platformPrisma } from './platformDb.js';
+import type { PrismaClient } from '@prisma/client';
+
+/** The platform client for the admin commands. Exits with a clear message when it is off. */
+function platform(): PrismaClient {
+  const client = platformPrisma();
+  if (!client) {
+    console.error(PLATFORM_TOOLS_OFF_MESSAGE);
+    process.exit(1);
+  }
+  return client;
+}
 import { isAllowedParishSlug } from './auth.js';
 import { dispatchNotification, type NotificationEvent } from './notifications/dispatcher.js';
 
@@ -45,7 +57,7 @@ async function main() {
   // --- TENANT COMMANDS ---
   if (command === 'tenant') {
     if (subcommand === 'list') {
-      const orgs = await prisma.organization.findMany({
+      const orgs = await platform().organization.findMany({
         orderBy: { createdAt: 'desc' },
         include: {
           _count: {
@@ -103,13 +115,13 @@ async function main() {
         console.error(`Error: '${cleanSlug}' is reserved and cannot be a parish slug.`);
         process.exit(1);
       }
-      const existing = await prisma.organization.findUnique({ where: { slug: cleanSlug } });
+      const existing = await platform().organization.findUnique({ where: { slug: cleanSlug } });
       if (existing) {
         console.error(`Error: Organization '${cleanSlug}' already exists.`);
         process.exit(1);
       }
 
-      const org = await prisma.organization.create({
+      const org = await platform().organization.create({
         data: {
           name: name.trim(),
           slug: cleanSlug,
@@ -117,21 +129,25 @@ async function main() {
       });
 
       // Default BrandKit
-      await withTenant(org.id, async (tx) => {
-        await tx.brandKit.create({
-          data: {
-            orgId: org.id,
-            name: `${org.name} Pääbrändi`,
-            primaryColors: ['#0D2C54', '#F4B41A', '#F8F9FA'],
-            fonts: [
-              { name: 'Cinzel', role: 'heading' },
-              { name: 'Inter', role: 'body' },
-            ],
-            guidelines:
-              'Käytä virallisia seurakuntavärejä ja suojattuja logoja kaikessa viestinnässä.',
-          },
-        });
-      });
+      await withTenant(
+        org.id,
+        async (tx) => {
+          await tx.brandKit.create({
+            data: {
+              orgId: org.id,
+              name: `${org.name} Pääbrändi`,
+              primaryColors: ['#0D2C54', '#F4B41A', '#F8F9FA'],
+              fonts: [
+                { name: 'Cinzel', role: 'heading' },
+                { name: 'Inter', role: 'body' },
+              ],
+              guidelines:
+                'Käytä virallisia seurakuntavärejä ja suojattuja logoja kaikessa viestinnässä.',
+            },
+          });
+        },
+        platform(),
+      );
 
       console.log(
         `Successfully created organization '${org.name}' (slug: ${org.slug}, id: ${org.id})`,
@@ -146,7 +162,7 @@ async function main() {
         process.exit(1);
       }
 
-      const org = await prisma.organization.findUnique({
+      const org = await platform().organization.findUnique({
         where: { slug: slug.toLowerCase() },
         include: {
           brandKits: true,
@@ -167,7 +183,7 @@ async function main() {
         process.exit(1);
       }
 
-      const storageAgg = await prisma.asset.aggregate({
+      const storageAgg = await platform().asset.aggregate({
         where: { orgId: org.id },
         _sum: { fileSizeBytes: true },
       });
@@ -196,13 +212,13 @@ async function main() {
         process.exit(1);
       }
 
-      const org = await prisma.organization.findUnique({ where: { slug: slug.toLowerCase() } });
+      const org = await platform().organization.findUnique({ where: { slug: slug.toLowerCase() } });
       if (!org) {
         console.error(`Error: Organization '${slug}' not found.`);
         process.exit(1);
       }
 
-      await prisma.organization.delete({ where: { id: org.id } });
+      await platform().organization.delete({ where: { id: org.id } });
       console.log(`Successfully deleted organization '${slug}' (${org.id}).`);
       return;
     }
@@ -213,11 +229,11 @@ async function main() {
     if (subcommand === 'list') {
       const slug = args[2];
       const org = slug
-        ? await prisma.organization.findUnique({ where: { slug: slug.toLowerCase() } })
+        ? await platform().organization.findUnique({ where: { slug: slug.toLowerCase() } })
         : null;
 
       const where = org ? { orgId: org.id } : {};
-      const hooks = await prisma.notificationHook.findMany({
+      const hooks = await platform().notificationHook.findMany({
         where,
         include: {
           organization: { select: { slug: true } },
@@ -261,7 +277,7 @@ async function main() {
         process.exit(1);
       }
 
-      const org = await prisma.organization.findUnique({ where: { slug: slug.toLowerCase() } });
+      const org = await platform().organization.findUnique({ where: { slug: slug.toLowerCase() } });
       if (!org) {
         console.error(`Error: Organization '${slug}' not found.`);
         process.exit(1);
@@ -286,7 +302,7 @@ async function main() {
         process.exit(1);
       }
 
-      const hook = await prisma.notificationHook.create({
+      const hook = await platform().notificationHook.create({
         data: {
           orgId: org.id,
           name,
@@ -309,7 +325,7 @@ async function main() {
         process.exit(1);
       }
 
-      const org = await prisma.organization.findUnique({ where: { slug: slug.toLowerCase() } });
+      const org = await platform().organization.findUnique({ where: { slug: slug.toLowerCase() } });
       if (!org) {
         console.error(`Error: Organization '${slug}' not found.`);
         process.exit(1);
@@ -361,13 +377,13 @@ async function main() {
         process.exit(1);
       }
 
-      const org = await prisma.organization.findUnique({ where: { slug: slug.toLowerCase() } });
+      const org = await platform().organization.findUnique({ where: { slug: slug.toLowerCase() } });
       if (!org) {
         console.error(`Error: Organization '${slug}' not found.`);
         process.exit(1);
       }
 
-      const deliveries = await prisma.notificationDelivery.findMany({
+      const deliveries = await platform().notificationDelivery.findMany({
         where: { orgId: org.id },
         orderBy: { createdAt: 'desc' },
         take: 20,
@@ -396,4 +412,4 @@ main()
     console.error(e);
     process.exit(1);
   })
-  .finally(() => prisma.$disconnect());
+  .finally(() => platformPrisma()?.$disconnect());
