@@ -6,6 +6,7 @@ import {
   evaluateAccess,
   parishSlugsFromRights,
   requireAuth,
+  resolveAllowedAudiences,
   verifyTunnusToken,
   isAgentAccount,
 } from './auth.js';
@@ -302,6 +303,16 @@ describe('Identity provider token claims', () => {
     expect(isAgentAccount(verified.accountType)).toBe(true);
     expect(isAgentAccount('person')).toBe(false);
     expect(isAgentAccount(null)).toBe(false);
+  });
+
+  it('resolves primary and additional OIDC_ALLOWED_AUDIENCES', () => {
+    expect(resolveAllowedAudiences(undefined, { OIDC_CLIENT_ID: 'valopankki' })).toBe('valopankki');
+    expect(
+      resolveAllowedAudiences(undefined, {
+        OIDC_CLIENT_ID: 'valopankki',
+        OIDC_ALLOWED_AUDIENCES: 'wegra, wegra-staging, valopankki',
+      }),
+    ).toEqual(['valopankki', 'wegra', 'wegra-staging']);
   });
 });
 

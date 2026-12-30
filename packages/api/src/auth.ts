@@ -180,6 +180,19 @@ export interface VerifyTokenOptions {
   audience?: string | string[];
 }
 
+export function resolveAllowedAudiences(
+  audienceOption?: string | string[],
+  env: NodeJS.ProcessEnv = process.env,
+): string | string[] {
+  if (audienceOption) return audienceOption;
+  const primary = env.OIDC_CLIENT_ID || 'valopankki';
+  const extra = (env.OIDC_ALLOWED_AUDIENCES || '')
+    .split(',')
+    .map((value) => value.trim())
+    .filter((value) => Boolean(value) && value !== primary);
+  return extra.length > 0 ? [primary, ...extra] : primary;
+}
+
 const NON_PRODUCTION_NODE_ENVS = new Set(['development', 'test']);
 
 /**
@@ -235,7 +248,7 @@ export async function verifyTunnusToken(
 
   const { payload } = await jwtVerify(token, jwks, {
     issuer,
-    audience: options.audience || process.env.OIDC_CLIENT_ID || 'valopankki',
+    audience: resolveAllowedAudiences(options.audience),
   });
 
   const sub = String(payload.sub || '');

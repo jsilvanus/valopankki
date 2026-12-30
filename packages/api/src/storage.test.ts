@@ -21,6 +21,10 @@ describe('S3 Storage & Multi-Format Asset Operations', () => {
     expect(detectAssetFormat('church.jpeg')).toEqual({ format: 'jpeg', mimeType: 'image/jpeg' });
     expect(detectAssetFormat('church.jpg')).toEqual({ format: 'jpeg', mimeType: 'image/jpeg' });
     expect(detectAssetFormat('altar.webp')).toEqual({ format: 'webp', mimeType: 'image/webp' });
+    expect(detectAssetFormat('poster.wegra', 'application/zip')).toEqual({
+      format: 'wegra',
+      mimeType: 'application/vnd.wegra+zip',
+    });
   });
 
   it('builds canonical key paths namespaced by organization', () => {

@@ -67,6 +67,16 @@ export async function processAssetVariants(
     throw new Error(`Asset not found: ${assetId}`);
   }
 
+  if (asset.format === 'wegra') {
+    return {
+      width: null,
+      height: null,
+      aspectRatio: null,
+      dominantColors: [],
+      variantsCount: 0,
+    };
+  }
+
   const bucket = getStorageConfig().bucket;
   const variantKeys: Record<string, string> = Object.fromEntries(
     CANONICAL_VARIANTS.map((v) => [v.type, buildVariantKey(orgId, assetId, v.type, 'webp')]),

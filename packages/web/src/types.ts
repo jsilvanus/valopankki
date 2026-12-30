@@ -1,4 +1,4 @@
-export type AssetFormat = 'svg' | 'png' | 'jpeg' | 'webp';
+export type AssetFormat = 'svg' | 'png' | 'jpeg' | 'webp' | 'wegra';
 export type AssetKind = 'logo' | 'symbol' | 'graphic' | 'photo' | 'badge';
 
 export interface AssetVariant {

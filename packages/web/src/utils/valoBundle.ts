@@ -14,7 +14,7 @@ export interface ValoPackageManifest {
     file: string;
     title: string;
     description?: string | undefined;
-    format: 'svg' | 'png' | 'jpeg' | 'webp';
+    format: 'svg' | 'png' | 'jpeg' | 'webp' | 'wegra';
     kind: 'logo' | 'symbol' | 'graphic' | 'photo' | 'badge';
     isBrandAsset: boolean;
     isPersonal?: boolean | undefined;
@@ -55,6 +55,7 @@ export async function parseValoBundle(file: File): Promise<Asset[]> {
     if (item.format === 'svg') mimeType = 'image/svg+xml';
     else if (item.format === 'jpeg') mimeType = 'image/jpeg';
     else if (item.format === 'webp') mimeType = 'image/webp';
+    else if (item.format === 'wegra') mimeType = 'application/vnd.wegra+zip';
 
     const base64 = await assetFile.async('base64');
     const dataUrl = `data:${mimeType};base64,${base64}`;

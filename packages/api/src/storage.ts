@@ -117,9 +117,12 @@ export async function getPresignedDownloadUrl(
 export function detectAssetFormat(
   fileName: string,
   mimeType?: string,
-): { format: 'svg' | 'png' | 'jpeg' | 'webp'; mimeType: string } {
+): { format: 'svg' | 'png' | 'jpeg' | 'webp' | 'wegra'; mimeType: string } {
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
 
+  if (ext === 'wegra' || mimeType === 'application/vnd.wegra+zip') {
+    return { format: 'wegra', mimeType: 'application/vnd.wegra+zip' };
+  }
   if (ext === 'svg' || mimeType?.includes('svg')) {
     return { format: 'svg', mimeType: 'image/svg+xml' };
   }

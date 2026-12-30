@@ -209,8 +209,9 @@ export function App() {
     }
   };
 
-  /** The original is saved but no 320 px preview exists. SVG files never get one, by design. */
-  const previewMissing = (asset: Asset): boolean => !asset.previewUrl && asset.format !== 'svg';
+  /** The original is saved but no 320 px preview exists. SVG and .wegra files never get one, by design. */
+  const previewMissing = (asset: Asset): boolean =>
+    !asset.previewUrl && asset.format !== 'svg' && asset.format !== 'wegra';
 
   const uploadErrorMessage = (err: unknown): string => {
     const status = err instanceof UploadError ? err.status : -1;

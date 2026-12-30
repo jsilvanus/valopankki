@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyPluginAsync } from 'fastify';
+import type { FastifyInstance, FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { requireAuth } from '../auth.js';
 import { withTenant } from '../db.js';
 import {
@@ -150,208 +150,261 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     },
   );
 
-  // Upload endpoint. Uploader rights may upload files anywhere they are allowed. Users and viewers
-  // may only take a camera photo, which the server files in their own folder (see below).
+  const uploadAssetHandler = async (request: FastifyRequest, reply: FastifyReply) => {
+    const auth = request.auth!;
+    // Read every part before deciding anything, so a field that arrives after the file (for
+    // example captureSource) still counts.
+    const fields: Record<string, { value: string }> = {};
+    const tagValues: string[] = [];
+    let upload: { filename: string; mimetype: string; buffer: Buffer } | null = null;
+    for await (const part of request.parts()) {
+      if (part.type === 'file') {
+        upload = {
+          filename: part.filename,
+          mimetype: part.mimetype,
+          buffer: await part.toBuffer(),
+        };
+      } else if (part.fieldname === 'tags') {
+        const raw = String(part.value);
+        for (const item of raw.split(',')) {
+          const trimmed = item.trim().toLowerCase();
+          if (trimmed) tagValues.push(trimmed);
+        }
+      } else {
+        fields[part.fieldname] = { value: String(part.value) };
+      }
+    }
+
+    if (!upload) {
+      return reply.status(400).send({ error: 'No file uploaded', code: 'FILE_REQUIRED' });
+    }
+
+    const buffer = upload.buffer;
+    const fileName = upload.filename || 'asset.bin';
+    const { format, mimeType } = detectAssetFormat(fileName, upload.mimetype);
+
+    // Extract custom fields from fields
+    const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
+    const description = fields.description?.value?.trim() || null;
+    const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
+    const isBrandAsset = fields.isBrandAsset?.value === 'true';
+    const requestedCollectionId = fields.collectionId?.value?.trim() || null;
+    // A photo taken with the camera always goes to the person's own folder, whatever folder the
+    // page has open. The server decides this, not the page.
+    const fromCamera = fields.captureSource?.value === 'camera';
+    // Only camera photos are open to users and viewers. Files, and any other folder, need uploader.
+    if (!fromCamera && !auth.canAccess('all', 'uploader')) {
+      return reply.status(403).send({
+        statusCode: 403,
+        error: 'Forbidden',
+        message:
+          "Restricted: 'user' and 'viewer' rights may only take camera photos into their own folder. Uploading files requires 'uploader' rights or higher.",
+        code: 'INSUFFICIENT_RIGHTS',
+      });
+    }
+    const isPersonal = fromCamera || fields.isPersonal?.value === 'true';
+    const requestedGroupId = fromCamera ? null : fields.personalGroupId?.value?.trim() || null;
+    const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);
+    const retentionHoursRaw = fields.retentionHours?.value
+      ? Number(fields.retentionHours.value)
+      : null;
+    const tags = [...new Set(tagValues)];
+
+    const createdAsset = await withTenant(auth.orgId, async (tx) => {
+      let validCollectionId: string | null = null;
+      if (!isPersonal && requestedCollectionId) {
+        const targetCollection = await tx.collection.findFirst({
+          where: { id: requestedCollectionId, orgId: auth.orgId },
+        });
+        if (!targetCollection) {
+          return { collectionError: { status: 404 as const, error: 'Collection not found', code: 'COLLECTION_NOT_FOUND' } };
+        }
+        if (
+          targetCollection.isPrivate &&
+          targetCollection.ownerId !== auth.userId &&
+          !auth.isSuperuser
+        ) {
+          return { collectionError: { status: 403 as const, error: 'Forbidden', code: 'INSUFFICIENT_RIGHTS' } };
+        }
+        validCollectionId = targetCollection.id;
+      }
+
+      let validGroupId: string | null = null;
+      let groupRetentionHours: number | null | undefined;
+      if (fromCamera) {
+        // The first own folder, or a new one the first time a photo is taken.
+        const own =
+          (await tx.personalGroup.findFirst({
+            where: { userId: auth.userId },
+            orderBy: { createdAt: 'asc' },
+          })) ??
+          (await tx.personalGroup.create({
+            data: { userId: auth.userId, name: 'Oma kansio', retentionHours: 72 },
+          }));
+        validGroupId = own.id;
+        groupRetentionHours = own.retentionHours;
+      } else if (isPersonal && requestedGroupId) {
+        const group = await tx.personalGroup.findFirst({
+          where: { id: requestedGroupId, userId: auth.userId },
+        });
+        if (group) {
+          validGroupId = group.id;
+          groupRetentionHours = group.retentionHours;
+        }
+      }
+
+      const effectiveRetentionHours =
+        retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
+          ? Math.floor(retentionHoursRaw)
+          : isPersonal
+            ? groupRetentionHours === undefined
+              ? 72
+              : groupRetentionHours
+            : null;
+
+      let sequenceNumber: string | null = null;
+      if (isPersonal) {
+        const personalCount = await tx.asset.count({
+          where: { orgId: auth.orgId, uploaderId: auth.userId, isPersonal: true },
+        });
+        sequenceNumber = String(personalCount + 1).padStart(3, '0');
+      }
+
+      // 1. Create asset record
+      const asset = await tx.asset.create({
+        data: {
+          orgId: auth.orgId,
+          uploaderId: auth.userId,
+          personalGroupId: validGroupId,
+          title,
+          description,
+          format,
+          kind,
+          mimeType,
+          fileName,
+          fileSizeBytes: BigInt(buffer.length),
+          s3OriginalKey: '', // will be set below
+          isBrandAsset: isPersonal ? false : isBrandAsset,
+          isPersonal,
+          photographer,
+          sequenceNumber,
+          retentionHours: effectiveRetentionHours,
+          tags,
+          status: 'published',
+        },
+      });
+
+      if (validCollectionId) {
+        await tx.collectionAsset.create({
+          data: {
+            collectionId: validCollectionId,
+            assetId: asset.id,
+          },
+        });
+      }
+
+      const originalKey = buildOriginalKey(auth.orgId, asset.id, fileName);
+
+      // 2. Upload master to S3
+      await putObject(originalKey, buffer, mimeType);
+
+      // 3. Update key in DB
+      return {
+        asset: await tx.asset.update({
+          where: { id: asset.id },
+          data: { s3OriginalKey: originalKey },
+        }),
+      };
+    });
+
+    if ('collectionError' in createdAsset && createdAsset.collectionError) {
+      return reply
+        .status(createdAsset.collectionError.status)
+        .send({ error: createdAsset.collectionError.error, code: createdAsset.collectionError.code });
+    }
+
+    const savedAsset = createdAsset.asset;
+
+    // 4. Generate variants after outer transaction commits so worker/withTenant sees the asset
+    // The original is saved already. If a thumbnail cannot be made, the photo still counts as
+    // saved; the response then has no preview, and the error is logged without any user data.
+    const variantResult = await processAssetVariants(auth.orgId, savedAsset.id).catch(
+      (err: unknown) => {
+        request.log.error(
+          {
+            errorName: err instanceof Error ? err.name : 'UnknownError',
+            assetId: savedAsset.id,
+          },
+          'Thumbnail generation failed after the upload was saved',
+        );
+        return null;
+      },
+    );
+
+    const updated = await withTenant(auth.orgId, async (tx) => {
+      return await tx.asset.findUnique({
+        where: { id: savedAsset.id },
+        include: { variants: true },
+      });
+    });
+
+    if (updated) {
+      dispatchNotification(auth.orgId, 'asset.created', {
+        asset: {
+          id: updated.id,
+          title: updated.title,
+          format: updated.format,
+          kind: updated.kind,
+          fileName: updated.fileName,
+          fileSizeBytes: updated.fileSizeBytes.toString(),
+          tags: updated.tags,
+        },
+        context: {
+          userId: auth.userId,
+        },
+      }).catch(() => {});
+    }
+
+    return {
+      ...updated,
+      fileSizeBytes: updated?.fileSizeBytes.toString(),
+      previewUrl: previewPathFor(updated?.id ?? '', updated?.variants ?? []),
+      fileUrl: updated ? `/api/v1/assets/${updated.id}/file` : null,
+      variants: (updated?.variants || []).map((v) => ({
+        ...v,
+        fileSizeBytes: v.fileSizeBytes.toString(),
+      })),
+      variantResult,
+    };
+  };
+
+  // Upload endpoints. Both POST /api/v1/assets and POST /api/v1/assets/upload are supported.
+  // Uploader rights may upload files anywhere they are allowed. Users and viewers may only
+  // take a camera photo, which the server files in their own folder.
+  app.post(
+    '/',
+    {
+      preHandler: [requireAuth('all', 'viewer')],
+      schema: {
+        description:
+          'Upload a new media asset (SVG, PNG, JPEG, WebP, or WeGra) with automated variant generation',
+        tags: ['Assets'],
+      },
+    },
+    uploadAssetHandler,
+  );
+
   app.post(
     '/upload',
     {
       preHandler: [requireAuth('all', 'viewer')],
       schema: {
         description:
-          'Upload a new media asset (SVG, PNG, JPEG, WebP) with automated variant generation',
+          'Upload a new media asset (SVG, PNG, JPEG, WebP, or WeGra) with automated variant generation',
         tags: ['Assets'],
       },
     },
-    async (request, reply) => {
-      const auth = request.auth!;
-      // Read every part before deciding anything, so a field that arrives after the file (for
-      // example captureSource) still counts.
-      const fields: Record<string, { value: string }> = {};
-      let upload: { filename: string; mimetype: string; buffer: Buffer } | null = null;
-      for await (const part of request.parts()) {
-        if (part.type === 'file') {
-          upload = {
-            filename: part.filename,
-            mimetype: part.mimetype,
-            buffer: await part.toBuffer(),
-          };
-        } else {
-          fields[part.fieldname] = { value: String(part.value) };
-        }
-      }
-
-      if (!upload) {
-        return reply.status(400).send({ error: 'No file uploaded', code: 'FILE_REQUIRED' });
-      }
-
-      const buffer = upload.buffer;
-      const fileName = upload.filename || 'asset.bin';
-      const { format, mimeType } = detectAssetFormat(fileName, upload.mimetype);
-
-      // Extract custom fields from fields
-      const title = fields.title?.value || fileName.replace(/\.[^/.]+$/, '');
-      const kind = fields.kind?.value || (format === 'svg' ? 'logo' : 'graphic');
-      const isBrandAsset = fields.isBrandAsset?.value === 'true';
-      // A photo taken with the camera always goes to the person's own folder, whatever folder the
-      // page has open. The server decides this, not the page.
-      const fromCamera = fields.captureSource?.value === 'camera';
-      // Users and viewers may also upload ordinary files, but only into their own personal folder,
-      // with the same size and type limits as everyone else. Other folders need uploader rights.
-      const canUploadAnywhere = auth.canAccess('all', 'uploader');
-      const restricted = !fromCamera && !canUploadAnywhere;
-      const requestedGroupId = fromCamera ? null : fields.personalGroupId?.value?.trim() || null;
-      if (restricted && requestedGroupId) {
-        const ownGroup = await withTenant(auth.orgId, (tx) =>
-          tx.personalGroup.findFirst({ where: { id: requestedGroupId, userId: auth.userId } }),
-        );
-        if (!ownGroup) {
-          return reply.status(403).send({
-            statusCode: 403,
-            error: 'Forbidden',
-            message:
-              "Restricted: 'user' and 'viewer' rights may only upload into their own personal folder.",
-            code: 'INSUFFICIENT_RIGHTS',
-          });
-        }
-      }
-      const isPersonal = fromCamera || restricted || fields.isPersonal?.value === 'true';
-      const photographer = fields.photographer?.value?.trim() || (isPersonal ? auth.name : null);
-      const retentionHoursRaw = fields.retentionHours?.value
-        ? Number(fields.retentionHours.value)
-        : null;
-      const tags = fields.tags?.value
-        ? fields.tags.value.split(',').map((t) => t.trim().toLowerCase())
-        : [];
-
-      const createdAsset = await withTenant(auth.orgId, async (tx) => {
-        let validGroupId: string | null = null;
-        let groupRetentionHours: number | null | undefined;
-        if (fromCamera || (restricted && !requestedGroupId)) {
-          // The first own folder, or a new one the first time a photo is taken.
-          const own =
-            (await tx.personalGroup.findFirst({
-              where: { userId: auth.userId },
-              orderBy: { createdAt: 'asc' },
-            })) ??
-            (await tx.personalGroup.create({
-              data: { userId: auth.userId, name: 'Oma kansio', retentionHours: 72 },
-            }));
-          validGroupId = own.id;
-          groupRetentionHours = own.retentionHours;
-        } else if (isPersonal && requestedGroupId) {
-          const group = await tx.personalGroup.findFirst({
-            where: { id: requestedGroupId, userId: auth.userId },
-          });
-          if (group) {
-            validGroupId = group.id;
-            groupRetentionHours = group.retentionHours;
-          }
-        }
-
-        const effectiveRetentionHours =
-          retentionHoursRaw && Number.isFinite(retentionHoursRaw) && retentionHoursRaw > 0
-            ? Math.floor(retentionHoursRaw)
-            : isPersonal
-              ? groupRetentionHours === undefined
-                ? 72
-                : groupRetentionHours
-              : null;
-
-        let sequenceNumber: string | null = null;
-        if (isPersonal) {
-          const personalCount = await tx.asset.count({
-            where: { orgId: auth.orgId, uploaderId: auth.userId, isPersonal: true },
-          });
-          sequenceNumber = String(personalCount + 1).padStart(3, '0');
-        }
-
-        // 1. Create asset record
-        const asset = await tx.asset.create({
-          data: {
-            orgId: auth.orgId,
-            uploaderId: auth.userId,
-            personalGroupId: validGroupId,
-            title,
-            format,
-            kind,
-            mimeType,
-            fileName,
-            fileSizeBytes: BigInt(buffer.length),
-            s3OriginalKey: '', // will be set below
-            isBrandAsset: isPersonal ? false : isBrandAsset,
-            namesPerson: fields.namesPerson?.value === 'true',
-            isPersonal,
-            photographer,
-            sequenceNumber,
-            retentionHours: effectiveRetentionHours,
-            tags,
-            status: 'published',
-          },
-        });
-
-        const originalKey = buildOriginalKey(auth.orgId, asset.id, fileName);
-
-        // 2. Upload master to S3
-        await putObject(originalKey, buffer, mimeType);
-
-        // 3. Update key in DB
-        return await tx.asset.update({
-          where: { id: asset.id },
-          data: { s3OriginalKey: originalKey },
-        });
-      });
-
-      // 4. Generate variants after outer transaction commits so worker/withTenant sees the asset
-      // The original is saved already. If a thumbnail cannot be made, the photo still counts as
-      // saved; the response then has no preview, and the error is logged without any user data.
-      const variantResult = await processAssetVariants(auth.orgId, createdAsset.id).catch(
-        (err: unknown) => {
-          request.log.error(
-            {
-              errorName: err instanceof Error ? err.name : 'UnknownError',
-              assetId: createdAsset.id,
-            },
-            'Thumbnail generation failed after the upload was saved',
-          );
-          return null;
-        },
-      );
-
-      const updated = await withTenant(auth.orgId, async (tx) => {
-        return await tx.asset.findUnique({
-          where: { id: createdAsset.id },
-          include: { variants: true },
-        });
-      });
-
-      if (updated) {
-        dispatchNotification(auth.orgId, 'asset.created', {
-          asset: {
-            id: updated.id,
-            title: updated.title,
-            format: updated.format,
-            kind: updated.kind,
-            fileName: updated.fileName,
-            fileSizeBytes: updated.fileSizeBytes.toString(),
-            tags: updated.tags,
-          },
-          context: {
-            userId: auth.userId,
-          },
-        }).catch(() => {});
-      }
-
-      return {
-        ...updated,
-        fileSizeBytes: updated?.fileSizeBytes.toString(),
-        previewUrl: previewPathFor(updated?.id ?? '', updated?.variants ?? []),
-        variants: (updated?.variants || []).map((v) => ({
-          ...v,
-          fileSizeBytes: v.fileSizeBytes.toString(),
-        })),
-        variantResult,
-      };
-    },
+    uploadAssetHandler,
   );
 
   // GET the 320px thumbnail bytes of an asset the caller may see
@@ -437,10 +490,50 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
         return {
           ...asset,
           fileSizeBytes: asset.fileSizeBytes.toString(),
+          previewUrl: previewPathFor(asset.id, asset.variants),
+          fileUrl: `/api/v1/assets/${asset.id}/file`,
           originalDownloadUrl,
           variantUrls,
         };
       });
+    },
+  );
+
+  // GET original asset bytes directly through the API (works even when S3 is internal-only)
+  app.get(
+    '/:id/file',
+    {
+      preHandler: [requireAuth('all', 'user')],
+      schema: {
+        description: 'Stream original asset bytes for authenticated API clients',
+        tags: ['Assets'],
+        params: {
+          type: 'object',
+          properties: { id: { type: 'string' } },
+          required: ['id'],
+        },
+      },
+    },
+    async (request, reply) => {
+      const auth = request.auth!;
+      const { id } = request.params as { id: string };
+
+      const asset = await withTenant(auth.orgId, async (tx) => {
+        const found = await tx.asset.findUnique({ where: { id } });
+        if (!found || (found.isPersonal && found.uploaderId !== auth.userId)) return null;
+        return found;
+      });
+
+      if (!asset) {
+        return reply.status(404).send({ error: 'Asset not found', code: 'NOT_FOUND' });
+      }
+
+      const stored = await getObjectBuffer(asset.s3OriginalKey);
+      const safeName = asset.fileName.replace(/["\r\n]/g, '_');
+      reply.header('Cache-Control', 'private, max-age=300');
+      reply.header('Content-Disposition', `inline; filename="${safeName}"`);
+      reply.type(asset.mimeType || stored.contentType || 'application/octet-stream');
+      return reply.send(stored.buffer);
     },
   );
 

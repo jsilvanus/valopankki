@@ -49,6 +49,9 @@ export const brandKitRoutes: FastifyPluginAsync = async (app: FastifyInstance) =
           assets: brandAssets.map((a) => ({
             ...a,
             fileSizeBytes: a.fileSizeBytes.toString(),
+            previewUrl: a.variants.some((v) => v.variantType === 'thumb_320')
+              ? `/api/v1/assets/${a.id}/preview`
+              : null,
             variants: a.variants.map((v) => ({
               ...v,
               fileSizeBytes: v.fileSizeBytes.toString(),
