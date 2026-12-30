@@ -217,14 +217,26 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
           where: { id: requestedCollectionId, orgId: auth.orgId },
         });
         if (!targetCollection) {
-          return { collectionError: { status: 404 as const, error: 'Collection not found', code: 'COLLECTION_NOT_FOUND' } };
+          return {
+            collectionError: {
+              status: 404 as const,
+              error: 'Collection not found',
+              code: 'COLLECTION_NOT_FOUND',
+            },
+          };
         }
         if (
           targetCollection.isPrivate &&
           targetCollection.ownerId !== auth.userId &&
           !auth.isSuperuser
         ) {
-          return { collectionError: { status: 403 as const, error: 'Forbidden', code: 'INSUFFICIENT_RIGHTS' } };
+          return {
+            collectionError: {
+              status: 403 as const,
+              error: 'Forbidden',
+              code: 'INSUFFICIENT_RIGHTS',
+            },
+          };
         }
         validCollectionId = targetCollection.id;
       }
@@ -320,7 +332,10 @@ export const assetRoutes: FastifyPluginAsync = async (app: FastifyInstance) => {
     if ('collectionError' in createdAsset && createdAsset.collectionError) {
       return reply
         .status(createdAsset.collectionError.status)
-        .send({ error: createdAsset.collectionError.error, code: createdAsset.collectionError.code });
+        .send({
+          error: createdAsset.collectionError.error,
+          code: createdAsset.collectionError.code,
+        });
     }
 
     const savedAsset = createdAsset.asset;
